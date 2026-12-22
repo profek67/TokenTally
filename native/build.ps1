@@ -1,0 +1,32 @@
+param(
+    [string]$Html = "$PSScriptRoot/../build/TokenTally.html",
+    [string]$Icon = "$PSScriptRoot/../build/app.ico",
+    [switch]$Smoke
+)
+$ErrorActionPreference = 'Stop'
+$Html = (Resolve-Path -LiteralPath $Html).Path
+if ($Icon) { $Icon = (Resolve-Path -LiteralPath $Icon).Path }
+Push-Location $PSScriptRoot
+try {
+    $version = '1.0.4402.50'
+    if (!(Test-Path sdk.zip)) {
+        Invoke-WebRequest "https://api.nuget.org/v3-flatcontainer/microsoft.web.webview2/$version/microsoft.web.webview2.$version.nupkg" -OutFile sdk.zip -UseBasicParsing
+    }
+    if ((Get-FileHash sdk.zip).Hash -ne 'CE932A5FC2E49A050839434EEC3D31F8FF0B7CB8E2FFCC79CB541B256F4B1F2B') {
+        throw 'WebView2 package checksum mismatch.'
+    }
+    if (!(Test-Path sdk)) { Expand-Archive sdk.zip -DestinationPath sdk }
+    $options = @('/nologo', '/codepage:65001', '/target:winexe', '/platform:x64', '/optimize+', '/win32manifest:app.manifest',
+        "/resource:$Html,home", '/resource:sdk/runtimes/win-x64/native/WebView2Loader.dll,WebView2Loader.dll',
+        '/resource:sdk/LICENSE.txt,WebView2-LICENSE.txt', '/resource:sdk/NOTICE.txt,WebView2-NOTICE.txt')
+    if ($Icon) { $options += "/win32icon:$Icon" }
+    foreach ($module in 'Core', 'WinForms') {
+        $dll = "Microsoft.Web.WebView2.$module.dll"
+        $options += "/reference:sdk/lib/net462/$dll", "/resource:sdk/lib/net462/$dll,$dll"
+    }
+    if ($Smoke) { $options += '/define:SMOKE', '/out:Smoke.exe' }
+    else { $options += '/out:TokenTally.exe' }
+    $options += '/reference:System.Web.Extensions.dll,System.Security.dll'
+    & "$env:WINDIR/Microsoft.NET/Framework64/v4.0.30319/csc.exe" @options App.cs Bridge.cs Profiles.cs CodexClient.cs
+    if ($LASTEXITCODE) { throw 'Windows build failed.' }
+} finally { Pop-Location }

@@ -1,0 +1,15 @@
+# Local builds, CLI test profiles, WebView2 user data and developer tools
+/build/
+/node_modules/
+/.impeccable/
+/graphify-out/
+/native/TestProfile/
+/native/sdk/
+/native/sdk.zip
+/native/smoke.*
+*.exe
+*.dll
+*.bin
+*.log
+.env*
+auth.json

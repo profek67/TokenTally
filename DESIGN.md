@@ -1,0 +1,2 @@
+# TokenTally
+Use a single desktop dashboard. Keep the cumulative figure visually dominant with recent activity alongside it and profile details underneath. Use DM Sans, tabular numbers, a 27–39 px main heading, a 21 px section heading and 15 px body text. Dark charcoal surfaces, lavender primary actions, mint for successful reads and amber for exceptions. Show status with words as well as color. Provide a privacy toggle and keyboard-accessible chart values.

@@ -1,0 +1,176 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Security.Cryptography;
+using System.Text;
+using System.Threading;
+using System.Threading.Tasks;
+using System.Web.Script.Serialization;
+
+sealed class Profiles
+{
+    const string Local = "pc";
+    readonly string root, path;
+    readonly JavaScriptSerializer json = new JavaScriptSerializer();
+    public Profiles(string root)
+    {
+        this.root = root;
+        path = Path.Combine(root,"usage.bin");
+    }
+
+    sealed class Entry
+    {
+        public string id, error;
+        public ProfileSnapshot data;
+        public long updated;
+    }
+
+    static string Executable()
+    {
+        string local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+        var dirs = new [] { Path.Combine(local,@"Programs\OpenAI\Codex\bin") }
+            .Concat((Environment.GetEnvironmentVariable("PATH") ?? "").Split(';'));
+        foreach(var dir in dirs) {
+            var folder = dir.Trim().Trim('"');
+            if (folder.Length < 3 || folder[1] != ':' || folder[2] != '\\') continue;
+            var file = Path.Combine(folder, "codex.exe");
+            if (File.Exists(file)) return file;
+        }
+        throw new UserError("Install or update the official Codex CLI on this PC, then refresh.");
+    }
+
+    List<Entry> Load()
+    {
+        if(!File.Exists(path)) return new List<Entry> { new Entry { id=Local } };
+        try {
+            var bytes=ProtectedData.Unprotect(File.ReadAllBytes(path),null,DataProtectionScope.CurrentUser);
+            return json.Deserialize<List<Entry>>(Encoding.UTF8.GetString(bytes));
+        } catch { throw new UserError("Couldn’t read saved profiles. Use the original Windows account."); }
+    }
+
+    void Save(List<Entry> entries)
+    {
+        var bytes=Encoding.UTF8.GetBytes(json.Serialize(entries));
+        string temp=path+".tmp";
+        File.WriteAllBytes(temp,ProtectedData.Protect(bytes,null,DataProtectionScope.CurrentUser));
+        if(File.Exists(path)) File.Replace(temp,path,null);
+        else File.Move(temp,path);
+    }
+
+    string Home(string id)
+    {
+        if(id==Local) return null;
+        Guid.ParseExact(id,"N");
+        return Path.Combine(root,"Profiles",id);
+    }
+
+    static bool Same(ProfileSnapshot a,ProfileSnapshot b)
+    {
+        if(a==null || b==null) return false;
+        bool bothIds=!String.IsNullOrWhiteSpace(a.userId) && !String.IsNullOrWhiteSpace(b.userId);
+        bool sameUser=bothIds ? a.userId==b.userId :
+            !String.IsNullOrWhiteSpace(a.email) && String.Equals(a.email,b.email,StringComparison.OrdinalIgnoreCase);
+        return sameUser && (String.IsNullOrWhiteSpace(a.workspace) || String.IsNullOrWhiteSpace(b.workspace) ||
+            String.Equals(a.workspace,b.workspace,StringComparison.OrdinalIgnoreCase));
+    }
+
+    static object View(List<Entry> entries)
+    {
+        // Prefer a fresh read over a cached duplicate when the active PC account changes.
+        var used=new List<ProfileSnapshot>();
+        var rows=new List<object>();
+        foreach(var item in entries.OrderBy(e=>e.error!=null)){
+            var s=item.data;
+            bool duplicate=used.Any(v=>Same(v,s));
+            if(s!=null && !duplicate && s.lifetimeTokens.HasValue) used.Add(s);
+            rows.Add(new {
+                item.id,item.error,item.updated,duplicate,
+                email=s==null?null:s.email, workspace=s==null?null:s.workspace,plan=s==null?null:s.plan,
+                tokens=s==null || !s.lifetimeTokens.HasValue?null:s.lifetimeTokens.Value.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                days=s==null?null:s.dailyUsageBuckets
+            });
+        }
+        return rows;
+    }
+
+    static async Task Update(Entry entry,CodexClient client,CancellationToken ct)
+    {
+        var s=await client.Read(ct);
+        if(entry.id!=Local && entry.data!=null && !Same(entry.data,s))
+            throw new UserError("The signed-in profile changed. Remove this entry and add the profile again.");
+        if(s.lifetimeTokens==null || s.lifetimeTokens<0) {
+            if(!Same(entry.data,s)) { entry.data=s; entry.updated=0; }
+            entry.error="OpenAI hasn’t provided a lifetime count for this profile.";
+            return;
+        }
+        entry.data=s;
+        entry.updated=DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        entry.error=null;
+    }
+
+    async Task Refresh(Entry entry, CancellationToken ct)
+    {
+        try {
+            using(var limit=CancellationTokenSource.CreateLinkedTokenSource(ct)){
+                limit.CancelAfter(30000);
+                using(var client=new CodexClient(Executable(),Home(entry.id)))
+                    await Update(entry,client,limit.Token);
+            }
+        } catch(UserError ex) { entry.error=ex.Message; }
+        catch(OperationCanceledException) { ct.ThrowIfCancellationRequested(); entry.error="Refresh timed out. Try again."; }
+        catch(Exception) { entry.error="Unable to read this profile. Check Codex and refresh."; }
+    }
+
+    public async Task<object> Run(string action,string id,CancellationToken ct)
+    {
+        var entries=Load();
+        if(action=="list") return View(entries);
+        if(action=="refresh") {
+            foreach(var entry in entries) await Refresh(entry,ct);
+        } else if(action=="local") {
+            if(entries.Any(e=>e.id==Local)) throw new UserError("This PC is already connected.");
+            var entry=new Entry {id=Local};
+            await Refresh(entry,ct);
+            entries.Insert(0,entry);
+        } else if(action=="add") {
+            var entry=new Entry {id=Guid.NewGuid().ToString("N")};
+            string home=Home(entry.id);
+            var exe=Executable();
+            Directory.CreateDirectory(home);
+            Exception failure=null;
+            try {
+                using(var client=new CodexClient(exe,home)){
+                    entry.data=await client.Login(ct);
+                    if(entries.Any(e=>Same(e.data,entry.data)))
+                        throw new UserError("That profile is already included. Choose another account or workspace in the browser.");
+                    // Keep the confirmed sign-in if the usage service is temporarily unavailable.
+                    try { await Update(entry,client,ct); }
+                    catch(UserError ex) { entry.error=ex.Message; }
+                    ct.ThrowIfCancellationRequested();
+                    entries.Add(entry);
+                    Save(entries);
+                }
+            } catch(Exception ex) { failure=ex; }
+            if(failure!=null) {
+                try {
+                    using(var cleanup=new CancellationTokenSource(5000))
+                    using(var client=new CodexClient(exe,home)) await client.Logout(cleanup.Token);
+                } catch { throw new UserError("Couldn’t confirm sign-out after an unsuccessful connection. Review connected sessions in ChatGPT settings."); }
+                throw failure;
+            }
+            return View(entries);
+        } else if(action=="remove") {
+            var item=entries.SingleOrDefault(e=>e.id==id);
+            if(item==null) throw new UserError("This profile is no longer linked.");
+            if(id!=Local) {
+                using(var client=new CodexClient(Executable(),Home(id)))
+                    await client.Logout(ct);
+            }
+            entries.Remove(item);
+        } else throw new UserError("Unknown action.");
+        ct.ThrowIfCancellationRequested();
+        Save(entries);
+        return View(entries);
+    }
+}

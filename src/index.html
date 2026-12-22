@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; font-src data:; img-src data:; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>TokenTally</title>
+<link rel="icon" href="data:image/svg+xml;base64,MARK64">
+<style>/*CSS*/</style>
+</head>
+<body>
+<header><div class="wrap line">
+  <div class="brand">MARKSVG TokenTally</div>
+  <div class="line"><button class="text" id="privacy" title="Hide profile details"><i data-i="eye"></i>Hide details</button>
+  <button class="text" id="help"><i data-i="help"></i>How it works</button></div>
+</div></header>
+<main class="wrap" id="main" tabindex="-1"><h1>Lifetime tokens</h1><p role="status">Reading saved profiles…</p></main>
+<template id="stack">STACKSVG</template>
+<dialog aria-labelledby="dialogTitle"><div class="line"><h2 id="dialogTitle"></h2><button id="close" class="icon" aria-label="Close"><i data-i="close"></i></button></div><div id="content"></div></dialog>
+<div id="status" role="status"></div>
+<template id="about">
+<h3>One total across profiles</h3>
+<p>TokenTally adds the Lifetime tokens figures reported by OpenAI for each distinct profile. These cover Work and Codex. Ordinary Chat messages are counted separately by OpenAI and aren’t converted to tokens here.</p>
+<p>Each refresh replaces the previous reading. The chart only shows recent days available for all counted profiles. It’s separate from the lifetime total. Old imports and local chat logs aren’t included.</p>
+<h3>Connecting accounts</h3>
+<p>This PC follows the active Codex CLI account. Use Add profile for another sign-in. Choose the right account and workspace in the OpenAI browser window. Each sign-in is separate and managed by Codex.</p>
+<p>Refresh runs on launch and every ten minutes while the app is open. A saved count stays in the total during a connection problem. Unavailable counts are marked and excluded.</p>
+<h3>Privacy</h3>
+<p>TokenTally reads profile information and usage totals through the official Codex CLI. It never reads your chats or asks for passwords. Cached summaries are protected by Windows. Only share the application file, never the local profile folders.</p>
+<details><summary>Open-source licenses</summary><pre>NOTICES</pre></details>
+</template>
+<script>/*JS*/</script>
+</body></html>
