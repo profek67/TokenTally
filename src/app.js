@@ -38,7 +38,10 @@ function close(){
 }
 $('#close').onclick=close
 dialog.oncancel=e=>{e.preventDefault();close()}
-$('#help').onclick=()=>modal('How TokenTally works',$('#about').innerHTML)
+$('#help').onclick=()=>{
+  modal('How TokenTally works',$('#about').innerHTML)
+  $('#choose').onclick=()=>{close();send('locate')}
+}
 $('#privacy').onclick=()=>{
   hidden=!hidden
   localStorage.setItem('private',hidden?'on':'off')
@@ -127,7 +130,7 @@ function render(){
   $('#privacy').innerHTML=`<i data-i="${hidden?'hide':'eye'}"></i>${hidden?'Show details':'Hide details'}`
   $('#privacy').title=hidden?'Show profile details':'Hide profile details'
   main.innerHTML=`<div class="line pagehead"><h1>Token overview</h1>
-    <div class="line actions">${!pc?`<button id="local" ${disabled}><i data-i="pc"></i>Include this PC</button>`:''}
+    <div class="line actions">${failed?`<button id="locate" ${disabled}>Locate Codex</button>`:''}${!pc?`<button id="local" ${disabled}><i data-i="pc"></i>Include this PC</button>`:''}
     <button id="refresh" ${disabled}><i data-i="refresh"></i>Refresh</button>
     <button id="add" class="primary" ${disabled}><i data-i="plus"></i>Add profile</button></div></div>
     ${fault?`<p class="warning" role="alert">${esc(fault)}</p>`:''}
@@ -146,6 +149,7 @@ function render(){
     <tbody>${rows.map((p,i)=>account(p,i,total)).join('')}</tbody></table>`:'<p class="empty">Select Add profile to sign in through Codex, or include the account on this PC.</p>'}
     <p class="foot">OpenAI reports lifetime tokens for Work and Codex. Ordinary Chat messages are counted separately.</p>`
   $('#add').onclick=()=>send('add')
+  if($('#locate'))$('#locate').onclick=()=>send('locate')
   $('#refresh').onclick=()=>send('refresh')
   if($('#local'))$('#local').onclick=()=>send('local')
   $('#info').onclick=$('#help').onclick

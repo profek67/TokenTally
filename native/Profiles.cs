@@ -26,20 +26,83 @@ sealed class Profiles
         public long updated;
     }
 
-    internal static string Prepared;
-    static string Executable()
+    internal static string DesktopCli()
     {
-        if(Prepared!=null) return Prepared;
-        string local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
-        var dirs = new [] { Path.Combine(local,@"Programs\OpenAI\Codex\bin") }
-            .Concat((Environment.GetEnvironmentVariable("PATH") ?? "").Split(';'));
-        foreach(var dir in dirs) {
-            var folder = dir.Trim().Trim('"');
-            if (folder.Length < 3 || folder[1] != ':' || folder[2] != '\\') continue;
-            var file = Path.Combine(folder, "codex.exe");
-            if (File.Exists(file)) return file;
+        try {
+            using(var packages=Microsoft.Win32.Registry.CurrentUser.OpenSubKey(
+                @"Software\Classes\Local Settings\Software\Microsoft\Windows\CurrentVersion\AppModel\Repository\Packages")) {
+                if(packages==null) return null;
+                var apps=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),"WindowsApps");
+                foreach(string name in packages.GetSubKeyNames()) {
+                    if(!name.StartsWith("OpenAI.Codex_",StringComparison.OrdinalIgnoreCase) ||
+                       !name.EndsWith("__2p2nqsd0c76g0",StringComparison.OrdinalIgnoreCase)) continue;
+                    var file=Path.Combine(apps,name,@"app\resources\codex.exe");
+                    if(File.Exists(file)) return file;
+                }
+            }
+        } catch(UnauthorizedAccessException) {} catch(System.Security.SecurityException) {} catch(IOException) {}
+        return null;
+    }
+
+    internal static string InFolder(string folder)
+    {
+        if(String.IsNullOrWhiteSpace(folder)) return null;
+        folder=Environment.ExpandEnvironmentVariables(folder.Trim().Trim('"'));
+        if(folder.Length<3 || folder[1]!=':' || folder[2]!='\\' || folder.IndexOfAny(Path.GetInvalidPathChars())>=0) return null;
+        try {
+            var file=Path.Combine(folder,"codex.exe");
+            if(File.Exists(file)) return file;
+            var npm=Path.Combine(folder,@"node_modules\@openai");
+            if(!Directory.Exists(npm)) return null;
+            foreach(var arch in new[]{"x64","arm64"}) {
+                string pkg="codex-win32-"+arch;
+                string target=(arch=="x64"?"x86_64":"aarch64")+"-pc-windows-msvc";
+                foreach(var module in new[]{@"codex\node_modules\@openai\"+pkg,pkg,"codex"})
+                foreach(var sub in new[]{"bin","codex"}) {
+                    file=Path.Combine(npm,module,"vendor",target,sub,"codex.exe");
+                    if(File.Exists(file)) return file;
+                }
+            }
+        } catch(PathTooLongException) {} catch(ArgumentException) {}
+        return null;
+    }
+
+    string Choice { get { return Path.Combine(root,"cli-path.txt"); } }
+    public void Choose(string selected)
+    {
+        string name=Path.GetFileName(selected);
+        if(!new[]{"codex.exe","codex.cmd","codex.ps1"}.Contains(name,StringComparer.OrdinalIgnoreCase))
+            throw new UserError("Select the official codex.exe or its npm launcher.");
+        string file=InFolder(Path.GetDirectoryName(selected));
+        if(file==null) throw new UserError("No Codex binary found beside that launcher. Select the CLI’s codex.exe directly.");
+        File.WriteAllText(Choice,file);
+    }
+
+    string Executable()
+    {
+        if(File.Exists(Choice)) {
+            var chosen=File.ReadAllText(Choice);
+            if(String.Equals(Path.GetFileName(chosen),"codex.exe",StringComparison.OrdinalIgnoreCase) && File.Exists(chosen)) return chosen;
         }
-        throw new UserError("Install or update the official Codex CLI on this PC, then refresh.");
+        string local=Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+        string roaming=Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
+        string home=Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        var dirs=new[]{Path.Combine(local,@"Programs\OpenAI\Codex\bin"),Path.Combine(roaming,"npm"),
+            Path.Combine(home,@".local\bin"),Path.Combine(local,@"Microsoft\WinGet\Links"),
+            Environment.GetEnvironmentVariable("NPM_CONFIG_PREFIX")};
+        foreach(var dir in dirs) {
+            var file=InFolder(dir);
+            if(file!=null) return file;
+        }
+        foreach(var target in new[]{EnvironmentVariableTarget.Process,EnvironmentVariableTarget.User,EnvironmentVariableTarget.Machine}) {
+            foreach(var dir in (Environment.GetEnvironmentVariable("PATH",target)??"").Split(';')) {
+                var file=InFolder(dir);
+                if(file!=null) return file;
+            }
+        }
+        var desktop=DesktopCli();
+        if(desktop!=null) return desktop;
+        throw new UserError("Couldn’t locate the Codex CLI. Choose Locate Codex and select codex.exe or its npm launcher.");
     }
 
     List<Entry> Load()

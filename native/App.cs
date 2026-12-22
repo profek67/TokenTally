@@ -10,7 +10,7 @@ using Microsoft.Web.WebView2.WinForms;
 
 [assembly: AssemblyTitle("TokenTally")]
 [assembly: AssemblyProduct("TokenTally")]
-[assembly: AssemblyVersion("3.0.1.0")]
+[assembly: AssemblyVersion("3.0.2.0")]
 
 static class App
 {
@@ -78,18 +78,7 @@ static class App
     {
         var window = (Form)sender;
         try {
-            window.Text="TokenTally · Preparing Codex…";
-            try {
-                Profiles.Prepared=await System.Threading.Tasks.Task.Run(()=>Runtime.Prepare(Root));
-            } catch(Exception) {
-                if(!window.IsDisposed) {
-                    MessageBox.Show(window,"Couldn’t prepare the bundled Codex runtime. Check for 500 MB of free space and write access to Local AppData, then reopen TokenTally.","TokenTally");
-                    window.Close();
-                }
-                return;
-            }
-            if(window.IsDisposed) return;
-            window.Text="TokenTally";
+            Directory.CreateDirectory(Root);
             foreach (var name in new[] { "WebView2Loader.dll", "WebView2-LICENSE.txt", "WebView2-NOTICE.txt" }) {
                 var path = Path.Combine(Root, name);
                 var bytes = Read(name);

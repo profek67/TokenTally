@@ -80,6 +80,20 @@ class ProfilesTest
         File.WriteAllBytes(marker,new byte[0]);
         Environment.SetEnvironmentVariable("PATH",root);
         try {
+            var prefix=Path.Combine(root,"npm test");
+            foreach(var folder in new[]{@"codex\node_modules\@openai\codex-win32-x64\vendor\x86_64-pc-windows-msvc\bin",
+                @"codex-win32-x64\vendor\x86_64-pc-windows-msvc\codex"}) {
+                var bin=Directory.CreateDirectory(Path.Combine(prefix,@"node_modules\@openai",folder));
+                var cli=Path.Combine(bin.FullName,"codex.exe");
+                File.WriteAllBytes(cli,new byte[0]);
+                Check(Profiles.InFolder(prefix)==cli,"npm CLI detection");
+                new Profiles(root).Choose(Path.Combine(prefix,"codex.ps1"));
+                var choice=Path.Combine(root,"cli-path.txt");
+                Check(File.ReadAllText(choice)==cli,"launcher maps to native binary");
+                File.Delete(choice);
+                File.Delete(cli);
+                while(bin.FullName!=root) { var parent=bin.Parent; bin.Delete(); bin=parent; }
+            }
             const long pc = 9007199254740993L;
             CodexClient.Data["pc"] = User("local",pc);
             Check(Sum(Run("refresh")) == pc,"64-bit PC total");

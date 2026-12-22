@@ -65,6 +65,18 @@ sealed class Bridge
         pending = request;
         active = new CancellationTokenSource(TimeSpan.FromMinutes(c.action=="add"?5:3));
         try {
+            if(c.action=="locate") {
+                using(var pick=new System.Windows.Forms.OpenFileDialog {
+                    Title="Select the official Codex CLI or its npm launcher",
+                    Filter="Codex CLI|codex.exe;codex.cmd;codex.ps1",
+                    RestoreDirectory=true
+                }) {
+                    if(pick.ShowDialog(System.Windows.Forms.Form.ActiveForm)!=System.Windows.Forms.DialogResult.OK)
+                        throw new OperationCanceledException();
+                    profiles.Choose(pick.FileName);
+                }
+                c.action="refresh";
+            }
             var result=await profiles.Run(c.action,c.id,active.Token);
             Reply(new { request,result });
         }
