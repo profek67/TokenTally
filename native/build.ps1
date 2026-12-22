@@ -19,6 +19,8 @@ try {
     $options = @('/nologo', '/codepage:65001', '/target:winexe', '/platform:x64', '/optimize+', '/win32manifest:app.manifest',
         "/resource:$Html,home", '/resource:sdk/runtimes/win-x64/native/WebView2Loader.dll,WebView2Loader.dll',
         '/resource:sdk/LICENSE.txt,WebView2-LICENSE.txt', '/resource:sdk/NOTICE.txt,WebView2-NOTICE.txt')
+    if (!(Test-Path ../build/codex.gz)) { & ./runtime.ps1 }
+    $options += '/resource:../build/codex.gz,codex.gz','/resource:codex-LICENSE.txt,codex-LICENSE.txt','/resource:codex-NOTICE.txt,codex-NOTICE.txt'
     if ($Icon) { $options += "/win32icon:$Icon" }
     foreach ($module in 'Core', 'WinForms') {
         $dll = "Microsoft.Web.WebView2.$module.dll"
@@ -27,6 +29,6 @@ try {
     if ($Smoke) { $options += '/define:SMOKE', '/out:Smoke.exe' }
     else { $options += '/out:TokenTally.exe' }
     $options += '/reference:System.Web.Extensions.dll,System.Security.dll'
-    & "$env:WINDIR/Microsoft.NET/Framework64/v4.0.30319/csc.exe" @options App.cs Bridge.cs Profiles.cs CodexClient.cs
+    & "$env:WINDIR/Microsoft.NET/Framework64/v4.0.30319/csc.exe" @options App.cs Bridge.cs Profiles.cs CodexClient.cs Runtime.cs
     if ($LASTEXITCODE) { throw 'Windows build failed.' }
 } finally { Pop-Location }

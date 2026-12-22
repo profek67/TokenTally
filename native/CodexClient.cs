@@ -25,7 +25,7 @@ sealed class ProfileSnapshot
 sealed class CodexClient : IDisposable
 {
     const string Invalid = "Unexpected profile response. Update the Codex CLI and try again.";
-    const string NoSession = "No ChatGPT account is signed in here. Connect a ChatGPT account first.";
+    const string NoSession = "No Codex sign-in on this PC. Select Add profile to sign in with ChatGPT.";
     readonly bool managed;
     readonly Process server;
     readonly JavaScriptSerializer json = new JavaScriptSerializer();
@@ -121,7 +121,7 @@ sealed class CodexClient : IDisposable
             try {
                 if (!initialized) {
                     await Call("initialize", new {
-                        clientInfo = new { name = "tokentally", title = "TokenTally", version = "3.0.0" },
+                        clientInfo = new { name = "tokentally", title = "TokenTally", version = "3.0.1" },
                         capabilities = new {}
                     }, stop).ConfigureAwait(false);
                     Send(new { method = "initialized", @params = new {} });

@@ -4,7 +4,7 @@ TokenTally combines the Lifetime tokens shown on your ChatGPT profiles. [OpenAI 
 
 ## Get started
 
-Use Windows x64 with .NET Framework 4.8, Microsoft Edge WebView2 Runtime and a current official Codex CLI that supports account usage. TokenTally looks for `codex.exe` in `%LOCALAPPDATA%\Programs\OpenAI\Codex\bin` and then on PATH. This build was tested with Codex CLI 0.179.0.
+Use Windows x64 with .NET Framework 4.8 and Microsoft Edge WebView2 Runtime. TokenTally uses the standard OpenAI Codex CLI installation if present. Otherwise it extracts the bundled, checksum-verified [Codex CLI 0.179.0](https://github.com/openai/codex/releases/tag/rust-v0.179.0) under Local AppData. Allow 500 MB for setup. No separate CLI installation is needed.
 
 1. Open **TokenTally.exe**. The **This PC** row follows your current Codex CLI sign-in. If you change that account outside TokenTally, the row changes at the next successful refresh.
 2. Choose **Add profile** for each additional sign-in. Pick the desired account and workspace in the OpenAI browser window, then return to TokenTally. You can also use this button when there is no account on this PC. Access depends on your account and organization settings.
@@ -17,7 +17,7 @@ Duplicate detection uses the user ID with an email fallback and the workspace na
 
 ## Privacy and sharing
 
-Share **TokenTally.exe** or this clean source package. The app is unsigned. Recipients need their own Codex installation and authorized accounts. Do not share the **%LOCALAPPDATA%\TokenTally** directory. It contains local app state and the separate Codex homes for added profiles. Codex handles browser authentication and its own credential storage. The Windows host protects cached identity and usage data with current-user DPAPI. The dashboard receives display data only. It does not read conversation contents or send prompts. Previous versions' local imports and chat records are left untouched and excluded from the total.
+Share **TokenTally.exe** or this clean source package. The app is unsigned. Recipients sign in with their own authorized accounts. Do not share the **%LOCALAPPDATA%\TokenTally** directory. It contains local app state and the separate Codex homes for added profiles. Codex handles browser authentication and its own credential storage. The Windows host protects cached identity and usage data with current-user DPAPI. The dashboard receives display data only. It does not read conversation contents or send prompts. Previous versions' local imports and chat records are left untouched and excluded from the total.
 
 ## Build and test
 
@@ -30,7 +30,7 @@ npm test
 ./native/build.ps1
 ```
 
-The output is `native\TokenTally.exe`. The intermediate HTML needs the native bridge. The first Windows build downloads the pinned Microsoft WebView2 SDK and verifies its checksum.
+The output is `native\TokenTally.exe`. The intermediate HTML needs the native bridge. The first Windows build downloads the pinned Microsoft WebView2 SDK and verifies its checksum. The build script also packs the official Codex executable with its license and notices. It downloads the pinned Windows binary if the local copy does not match.
 
 Run the simulated account tests separately.
 

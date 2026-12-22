@@ -26,8 +26,10 @@ sealed class Profiles
         public long updated;
     }
 
+    internal static string Prepared;
     static string Executable()
     {
+        if(Prepared!=null) return Prepared;
         string local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
         var dirs = new [] { Path.Combine(local,@"Programs\OpenAI\Codex\bin") }
             .Concat((Environment.GetEnvironmentVariable("PATH") ?? "").Split(';'));

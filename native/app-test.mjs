@@ -17,7 +17,7 @@ async function open(check) {
   let browser
   try {
     const address = 'http://127.0.0.1:' + port
-    for (let i = 0; i < 100; i++) {
+    for (let i = 0; i < 350; i++) {
       if (processHandle.exitCode !== null) throw Error(await readFile('TestProfile/error.txt','utf8'))
       const targets = await fetch(address + '/json/list').then(r=>r.json()).catch(()=>[])
       if (targets.some(t=>t.url === 'https://tokentally.invalid/')) break
