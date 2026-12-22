@@ -67,7 +67,15 @@ dialog .actions{margin-top:25px}
 .caption strong{font-size:15px;letter-spacing:-.01em;color:#dbdce9}
 .plot{position:relative;display:flex;height:116px;margin:13px 0 9px;background:linear-gradient(#ffffff12 1px,transparent 1px) 0 0/100% 33.33%;border-bottom:1px solid #46495b}
 .bar{border:0;background:transparent;flex:1;align-items:flex-end;height:100%;padding:0;border-radius:3px;min-width:0;cursor:default}
-.bar span{width:68%;max-width:38px;background:linear-gradient(to top,#9585ec,#b3a2fe 45%,#7de4ce) 50% 100%/100% 116px;border-radius:3px 3px 0 0}
+.full{--bar:#74dfc6}
+.partial{--bar:#b09afa}
+.gap{--bar:#84889f}
+.bar span{width:68%;background:var(--bar);border-radius:3px 3px 0 0}
+.bar span:not([style="height:0%"]){min-height:2px}
+.bar.gap span{height:3px!important;width:3px}
+.dates{gap:7px;flex-wrap:wrap}
+.dates span:last-child{margin-left:auto}
+.key:before{content:'';display:inline-block;background:var(--bar);width:8px;height:8px;border-radius:2px;margin-right:5px}
 .bar:hover,.bar:focus-visible{background:#ffffff12}
 .bar:is(:hover,:focus-visible) span{background:var(--mint)}
 #tip{position:absolute;bottom:96%;color:var(--text);font-size:13px;padding:7px 12px;background:#272938;border:1px solid #47495f;border-radius:8px;box-shadow:0 6px 20px #0005;pointer-events:none}

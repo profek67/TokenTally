@@ -11,7 +11,7 @@ Use Windows x64 with .NET Framework 4.8, Microsoft Edge WebView2 Runtime and a c
 3. The dashboard refreshes on launch and every ten minutes while open. **Refresh** checks immediately. **Hide details** conceals email and workspace labels. The copy button copies just the combined number.
 4. The row menu lets you remove an account. Removing **This PC** stops including that row and keeps Codex signed in. Use **Include this PC** to restore it. Removing an added connection asks Codex to sign that separate session out.
 
-Each refresh replaces the previous value. The counter can lag behind your latest activity. A failed read keeps a clearly marked saved count where available. Unavailable profiles without a saved count are excluded. Daily bars cover up to 28 shared reporting dates. They are never added to the lifetime figure.
+Each refresh replaces the previous value. The counter can lag behind your latest activity. A failed read keeps a clearly marked saved count where available. Unavailable profiles without a saved count are excluded. The chart shows 28 calendar days ending on the latest reporting date. Partial bars sum available readings. A gray dot means no data. Hover or focus a bar to see its coverage. They are never added to the lifetime figure.
 
 Duplicate detection uses the user ID with an email fallback and the workspace name available from Codex. For the same user, two workspaces with identical or missing names can appear as one. If a workspace is renamed, remove and reconnect its old entry.
 

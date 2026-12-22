@@ -12,6 +12,7 @@ try {
     const row=(id,plan,tokens,factor)=>({id,email:id+'@example.com',plan,tokens,updated:Date.now(),workspace:'Personal',
       days:counts.map((count,i)=>({startDate:'2026-11-'+String(i+1).padStart(2,'0'),tokens:count*factor}))})
     let rows=[row('pc','Plus','1000000000',301950),row('alex','Pro','572616790',190130),row('jane','Plus','127004222',2600)]
+    rows[2].days=rows[2].days.slice(-1)
     rows[0].email='sam@example.com'
     let listener
     window.chrome.webview={
@@ -31,6 +32,10 @@ try {
   assert.equal(await page.innerText('#total'),'1,699,621,012')
   await page.evaluate(()=>document.fonts.ready)
   await page.screenshot({path:'build/dashboard.png'})
+  assert.equal(await page.locator('.bar.partial').count(),27)
+  assert.equal(await page.locator('.bar.full').count(),1)
+  await page.locator('.bar').first().hover()
+  assert.match(await page.innerText('#tip'),/2\/3 profiles/)
   await page.locator('.bar').last().hover()
   assert.match(await page.innerText('#tip'),/Nov 28/)
   await page.click('#privacy')

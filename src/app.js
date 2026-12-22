@@ -79,13 +79,18 @@ host?.addEventListener('message',({data})=>{
   if(action==='list'&&!data.error){send('refresh');return}
   render()
 })
-function chart(days){
-  if(!days.length)return `<div class="noDays"><i data-i="clock"></i><span>${pending?'Checking daily activity…':'No shared daily history available'}</span></div>`
+
+function chart(days,counted){
+  if(!days.length)return `<div class="noDays"><i data-i="clock"></i><span>${pending?'Checking daily activity…':'No daily history available'}</span></div>`
   const peak=Math.max(...days.map(d=>d.tokens),1)
   return `<div class="graph">
-    <div class="line caption"><strong>Daily tokens</strong><span>${day(days[0].date)}${days.length>1?' – '+day(days.at(-1).date):''}</span></div>
-    <div class="plot">${days.map(d=>`<button class="bar" aria-label="${day(d.date)}, ${num(d.tokens)} tokens"><span style="height:${100*d.tokens/peak}%"></span></button>`).join('')}<div id="tip" hidden></div></div>
-    <div class="line dates"><span>${days.length} reported day${days.length===1?'':'s'}</span><span>${num(days.reduce((sum,d)=>sum+BigInt(d.tokens),0n))} tokens</span></div>
+    <div class="line caption"><strong>Daily tokens</strong><span>${day(days[0].date)} – ${day(days.at(-1).date)}</span></div>
+    <div class="plot">${days.map(d=>{
+      const label=d.profiles?num(d.tokens)+' tokens · '+d.profiles+'/'+counted+' profiles':'No data'
+      const state=!d.profiles?'gap':d.profiles<counted?'partial':'full'
+      return `<button class="bar ${state}" aria-label="${day(d.date)} · ${label}"><span style="height:${100*d.tokens/peak}%"></span></button>`
+    }).join('')}<div id="tip" hidden></div></div>
+    <div class="line dates"><span class="key full">All profiles</span>${days.some(d=>d.profiles&&d.profiles<counted)?'<span class="key partial">Partial</span>':''}${days.some(d=>!d.profiles)?'<span class="key gap">No data</span>':''}<span>${num(days.reduce((sum,d)=>sum+BigInt(d.tokens??0),0n))} reported tokens</span></div>
   </div>`
 }
 function name(p,i){
@@ -134,7 +139,7 @@ function render(){
         <p class="scope">${counted} profile${counted===1?'':'s'} counted${missing?' · '+missing+' unavailable':''}${stale?' · '+stale+' saved':''}</p>
         <span role="status" class="sync ${pending?'working':failed?'stale':''}"><i data-i="${pending?'refresh':failed?'warning':'check'}"></i>${state}</span>
       </div>
-      ${counted?chart(days):`<div class="art">${$('#stack').innerHTML}</div>`}
+      ${counted?chart(days,counted):`<div class="art">${$('#stack').innerHTML}</div>`}
     </section>
     <div class="line sub"><h2>Profiles</h2><span>Auto-refresh every 10 minutes</span></div>
     ${rows.length?`<table><thead><tr><th>Account</th><th>Last sync</th><th class="share">Share</th><th>Lifetime tokens</th><th aria-label="Manage"></th></tr></thead>
@@ -153,9 +158,9 @@ function render(){
     b.onclick=()=>manage(+b.dataset.manage)
   })
   const tip=$('#tip')
-  document.querySelectorAll('.bar').forEach((bar,i)=>{
+  document.querySelectorAll('.bar').forEach(bar=>{
     bar.onmouseenter=bar.onfocus=()=>{
-      tip.textContent=day(days[i].date)+' · '+num(days[i].tokens)+' tokens'
+      tip.textContent=bar.getAttribute('aria-label')
       tip.hidden=false
       const center=bar.offsetLeft+bar.offsetWidth/2
       tip.style.left=Math.max(0,Math.min(center-tip.offsetWidth/2,bar.parentElement.clientWidth-tip.offsetWidth))+'px'
