@@ -121,7 +121,7 @@ sealed class CodexClient : IDisposable
             try {
                 if (!initialized) {
                     await Call("initialize", new {
-                        clientInfo = new { name = "tokentally", title = "TokenTally", version = "3.0.2" },
+                        clientInfo = new { name = "tokentally", title = "TokenTally", version = "3.0.3" },
                         capabilities = new {}
                     }, stop).ConfigureAwait(false);
                     Send(new { method = "initialized", @params = new {} });

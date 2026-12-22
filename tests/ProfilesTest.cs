@@ -80,20 +80,35 @@ class ProfilesTest
         File.WriteAllBytes(marker,new byte[0]);
         Environment.SetEnvironmentVariable("PATH",root);
         try {
-            var prefix=Path.Combine(root,"npm test");
+            Check(Profiles.PowerShellCli()==marker,"PowerShell finds direct CLI");
+            var prefix=Path.Combine(root,"npm test é");
             foreach(var folder in new[]{@"codex\node_modules\@openai\codex-win32-x64\vendor\x86_64-pc-windows-msvc\bin",
                 @"codex-win32-x64\vendor\x86_64-pc-windows-msvc\codex"}) {
                 var bin=Directory.CreateDirectory(Path.Combine(prefix,@"node_modules\@openai",folder));
                 var cli=Path.Combine(bin.FullName,"codex.exe");
                 File.WriteAllBytes(cli,new byte[0]);
                 Check(Profiles.InFolder(prefix)==cli,"npm CLI detection");
+                var shims=Directory.CreateDirectory(Path.Combine(prefix,"node_modules",".bin"));
+                var launcher=Path.Combine(shims.FullName,"codex.ps1");
+                var sentinel=Path.Combine(root,"should-not-run");
+                File.WriteAllText(launcher,"[IO.File]::WriteAllText('"+sentinel.Replace("'","''")+"','ran')");
+                Environment.SetEnvironmentVariable("PATH",shims.FullName);
+                Check(Profiles.PowerShellCli()==cli,"PowerShell resolves local npm launcher");
+                Check(!File.Exists(sentinel),"no script execution");
+                Environment.SetEnvironmentVariable("PATH",root);
+                File.Delete(launcher);
+                shims.Delete();
+                var sibling=Path.Combine(prefix,"codex.exe");
+                File.WriteAllBytes(sibling,new byte[0]);
                 new Profiles(root).Choose(Path.Combine(prefix,"codex.ps1"));
+                File.Delete(sibling);
                 var choice=Path.Combine(root,"cli-path.txt");
                 Check(File.ReadAllText(choice)==cli,"launcher maps to native binary");
                 File.Delete(choice);
                 File.Delete(cli);
                 while(bin.FullName!=root) { var parent=bin.Parent; bin.Delete(); bin=parent; }
             }
+            Console.WriteLine("PASS automatic PowerShell detection, npm launchers and path selection");
             const long pc = 9007199254740993L;
             CodexClient.Data["pc"] = User("local",pc);
             Check(Sum(Run("refresh")) == pc,"64-bit PC total");

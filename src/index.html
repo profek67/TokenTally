@@ -25,7 +25,7 @@
 <p>This PC follows the active Codex CLI account. Use Add profile for another sign-in. Choose the right account and workspace in the OpenAI browser window. Each sign-in is separate and managed by Codex.</p>
 <p>Refresh runs on launch and every ten minutes while the app is open. A saved count stays in the total during a connection problem. Unavailable counts are marked and excluded.</p>
 <h3>Finding the CLI</h3>
-<p>If Codex works in PowerShell, run <code>(Get-Command codex).Source</code> and select that file below. Choose the official CLI or its npm launcher. TokenTally uses the existing installation on your PC.</p>
+<p>TokenTally automatically checks PowerShell, Windows and npm for Codex. If detection fails, you can select the installed CLI or its npm launcher below.</p>
 <button id="choose">Locate Codex</button>
 <h3>Privacy</h3>
 <p>TokenTally reads profile information and usage totals through the official Codex CLI. It never reads your chats or asks for passwords. Cached summaries are protected by Windows. Only share the application file, never the local profile folders.</p>

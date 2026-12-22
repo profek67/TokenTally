@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Security.Cryptography;
@@ -44,15 +45,17 @@ sealed class Profiles
         return null;
     }
 
-    internal static string InFolder(string folder)
+    internal static string InFolder(string folder,bool launcher=false)
     {
         if(String.IsNullOrWhiteSpace(folder)) return null;
         folder=Environment.ExpandEnvironmentVariables(folder.Trim().Trim('"'));
         if(folder.Length<3 || folder[1]!=':' || folder[2]!='\\' || folder.IndexOfAny(Path.GetInvalidPathChars())>=0) return null;
         try {
             var file=Path.Combine(folder,"codex.exe");
-            if(File.Exists(file)) return file;
+            if(!launcher && File.Exists(file)) return file;
             var npm=Path.Combine(folder,@"node_modules\@openai");
+            if(folder.EndsWith(@"\node_modules\.bin",StringComparison.OrdinalIgnoreCase))
+                npm=Path.Combine(Path.GetDirectoryName(folder),"@openai");
             if(!Directory.Exists(npm)) return null;
             foreach(var arch in new[]{"x64","arm64"}) {
                 string pkg="codex-win32-"+arch;
@@ -67,23 +70,54 @@ sealed class Profiles
         return null;
     }
 
+    internal static string PowerShellCli()
+    {
+        var shell=Path.Combine(Environment.SystemDirectory,@"WindowsPowerShell\v1.0\powershell.exe");
+        const string query="$PSModuleAutoLoadingPreference='None'; [Console]::OutputEncoding=[Text.UTF8Encoding]::new($false); (Get-Command codex -CommandType Application,ExternalScript -All -ErrorAction SilentlyContinue).Source";
+        var start=new ProcessStartInfo(shell,"-NoLogo -NoProfile -NonInteractive -Command \""+query+"\"") {
+            WorkingDirectory=Environment.SystemDirectory, UseShellExecute=false, CreateNoWindow=true,
+            RedirectStandardOutput=true, RedirectStandardError=true, StandardOutputEncoding=Encoding.UTF8
+        };
+        try {
+            using(var process=Process.Start(start)) {
+                var output=process.StandardOutput.ReadToEndAsync();
+                process.BeginErrorReadLine();
+                if(!process.WaitForExit(5000)) { process.Kill(); return null; }
+                foreach(var path in output.GetAwaiter().GetResult().Split(new[]{'\r','\n'},StringSplitOptions.RemoveEmptyEntries)) {
+                    if(!File.Exists(path) || !IsLauncher(path)) continue;
+                    var file=InFolder(Path.GetDirectoryName(path),!path.EndsWith(".exe",StringComparison.OrdinalIgnoreCase));
+                    if(file!=null) return file;
+                }
+            }
+        } catch(System.ComponentModel.Win32Exception) {} catch(InvalidOperationException) {} catch(IOException) {}
+        return null;
+    }
+
+    static bool IsLauncher(string path)
+    {
+        return new[]{"codex.exe","codex.cmd","codex.ps1"}.Contains(Path.GetFileName(path),StringComparer.OrdinalIgnoreCase);
+    }
+
+    string detected;
     string Choice { get { return Path.Combine(root,"cli-path.txt"); } }
     public void Choose(string selected)
     {
-        string name=Path.GetFileName(selected);
-        if(!new[]{"codex.exe","codex.cmd","codex.ps1"}.Contains(name,StringComparer.OrdinalIgnoreCase))
+        if(!IsLauncher(selected))
             throw new UserError("Select the official codex.exe or its npm launcher.");
-        string file=InFolder(Path.GetDirectoryName(selected));
+        string file=InFolder(Path.GetDirectoryName(selected),!selected.EndsWith(".exe",StringComparison.OrdinalIgnoreCase));
         if(file==null) throw new UserError("No Codex binary found beside that launcher. Select the CLI’s codex.exe directly.");
         File.WriteAllText(Choice,file);
+        detected=file;
     }
 
-    string Executable()
+    string FindCli()
     {
         if(File.Exists(Choice)) {
             var chosen=File.ReadAllText(Choice);
             if(String.Equals(Path.GetFileName(chosen),"codex.exe",StringComparison.OrdinalIgnoreCase) && File.Exists(chosen)) return chosen;
         }
+        var resolved=PowerShellCli();
+        if(resolved!=null) return resolved;
         string local=Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
         string roaming=Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
         string home=Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
@@ -102,7 +136,13 @@ sealed class Profiles
         }
         var desktop=DesktopCli();
         if(desktop!=null) return desktop;
-        throw new UserError("Couldn’t locate the Codex CLI. Choose Locate Codex and select codex.exe or its npm launcher.");
+        return null;
+    }
+
+    string Executable()
+    {
+        if(detected==null) throw new UserError("Couldn’t locate the Codex CLI. Choose Locate Codex and select codex.exe or its npm launcher.");
+        return detected;
     }
 
     List<Entry> Load()
@@ -191,6 +231,10 @@ sealed class Profiles
     {
         var entries=Load();
         if(action=="list") return View(entries);
+        if(!File.Exists(detected) && !(action=="remove" && id==Local)) {
+            detected=await Task.Run(()=>FindCli(),ct);
+            ct.ThrowIfCancellationRequested();
+        }
         if(action=="refresh") {
             foreach(var entry in entries) await Refresh(entry,ct);
         } else if(action=="local") {
