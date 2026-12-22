@@ -10,7 +10,7 @@ class UserError : Exception { public UserError(string message) : base(message) {
 class Daily { public string startDate; public long tokens; }
 class ProfileSnapshot
 {
-    public string userId, email, workspace = "Personal", plan = "plus";
+    public string userId, email, workspaceId, workspace = "Personal", plan = "plus";
     public long? lifetimeTokens;
     public Daily[] dailyUsageBuckets = { new Daily { startDate = "2026-10-10", tokens = 4 } };
 }
@@ -20,6 +20,15 @@ sealed class CodexClient : IDisposable
 {
     public static readonly Dictionary<string,ProfileSnapshot> Data = new Dictionary<string,ProfileSnapshot>();
     public static ProfileSnapshot Next;
+    public static ProfileSnapshot Other;
+    public Task<string[]> OtherWorkspaces(ProfileSnapshot current,CancellationToken ct) {
+        return Task.FromResult(new[]{Other.workspace});
+    }
+    public Task<ProfileSnapshot> SelectWorkspace(int index,CancellationToken ct) {
+        if(index!=0) throw new Exception("Invalid choice");
+        Data[key]=Other;
+        return Task.FromResult(Other);
+    }
     public static int LocalLogouts, ManagedLogouts;
     readonly string key;
     public CodexClient(string exe, string home) { key = home == null ? "pc" : Path.GetFileName(home); }
@@ -27,7 +36,8 @@ sealed class CodexClient : IDisposable
     public Task<ProfileSnapshot> Login(CancellationToken ct)
     {
         Data.Add(key, Next);
-        return Task.FromResult(new ProfileSnapshot { userId=Next.userId, email=Next.email });
+        return Task.FromResult(new ProfileSnapshot { userId=Next.userId, email=Next.email,
+            workspaceId=Next.workspaceId, workspace=Next.workspace, plan=Next.plan });
     }
     public Task Logout(CancellationToken ct)
     {
@@ -59,9 +69,10 @@ class ProfilesTest
         var json = new JavaScriptSerializer();
         return json.Deserialize<Row[]>(json.Serialize(data));
     }
-    static ProfileSnapshot User(string name,long count)
+    static ProfileSnapshot User(string name,long count,string workspace="Personal",string plan="plus",string workspaceId=null)
     {
-        return new ProfileSnapshot { userId=name, email=name+"@example.invalid", lifetimeTokens=count };
+        return new ProfileSnapshot { userId=name, email=name+"@example.invalid", lifetimeTokens=count,
+            workspace=workspace, plan=plan, workspaceId=workspaceId };
     }
     static long Sum(Row[] rows)
     {
@@ -139,6 +150,29 @@ class ProfilesTest
             CodexClient.FailUsage=false;
             Check(Sum(Run("refresh"))==86,"new sign-in recovers with refresh");
             Console.WriteLine("PASS two profiles, duplicate guard, 64-bit totals, replacement, cached fallback, PC removal");
+            CodexClient.Next=User("lee",100,null);
+            Run("add");
+            CodexClient.Next=User("lee",200,"Alpha","team");
+            var alpha=Run("add").Single(r=>r.tokens=="200").id;
+            CodexClient.Next=User("lee",300,"Beta","team","b");
+            Check(Sum(Run("add"))==686,"unnamed personal and two named workspaces without all IDs");
+            CodexClient.Data[alpha]=User("lee",210,"Alpha","team","a");
+            Check(Sum(Run("refresh"))==696,"legacy workspace acquires ID");
+            CodexClient.Data[alpha]=User("lee",220,"Renamed","team","a");
+            Check(Sum(Run("refresh"))==706,"saved workspace ID survives rename");
+            CodexClient.Next=User("lee",220,"Alpha","team","a");
+            try { Run("add"); throw new Exception("Duplicate workspace ID accepted"); }
+            catch (UserError ex) { Check(ex.Message.Contains("already included"),"duplicate despite old name"); }
+            CodexClient.Next=User("lee",400,"Renamed","team","c");
+            Check(Sum(Run("add"))==1106,"distinct workspace IDs sharing one name");
+            CodexClient.Next=User("pat",500,"Renamed","team","c");
+            Check(Sum(Run("add"))==1606,"distinct users in the same workspace");
+            CodexClient.Other=User("pat",100,"Studio","team","studio");
+            var store=new Profiles(root);
+            store.PickWorkspace=(names,ct)=>Task.FromResult(Array.IndexOf(names,"Studio"));
+            store.Run("add",null,CancellationToken.None).GetAwaiter().GetResult();
+            Check(Sum(Run("list"))==1706,"duplicate sign-in offers a different workspace");
+            Console.WriteLine("PASS personal and work profiles, legacy ID migration, rename, workspace and user deduplication");
         } finally {
             File.Delete(marker);
             File.Delete(Path.Combine(root,"usage.bin"));

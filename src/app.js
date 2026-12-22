@@ -65,12 +65,24 @@ function send(action,id){
 host?.addEventListener('message',({data})=>{
   if(pending?.request!==data.request)return
   const {action}=pending
+  if(action==='add'&&data.workspaces){
+    modal('Choose a workspace',`<p>The profile you signed in to is already connected. Choose another workspace for this account.</p>
+      <div class="choices">${data.workspaces.map((label,i)=>`<button data-workspace="${i}">${esc(label)}</button>`).join('')}</div>
+      <div class="actions"><button id="cancel">Cancel</button></div>`)
+    $('#cancel').onclick=close
+    content.querySelectorAll('[data-workspace]').forEach(button=>button.onclick=()=>{
+      host.postMessage({action:'workspace',request:data.request,id:button.dataset.workspace})
+      content.innerHTML='<p role="status">Checking workspace usage…</p>'
+    })
+    content.querySelector('[data-workspace]')?.focus()
+    return
+  }
   pending=null
   if(auth){auth=false;dialog.close()}
   if(data.error){
     if(action==='list'||action==='refresh')fault=data.error
     else if(!data.error.includes('canceled')){
-      modal('Couldn’t update profiles',`<p role="alert">${esc(data.error)}</p><div class="actions"><button id="ok">Close</button></div>`)
+      modal(action==='add'?'Couldn’t add profile':'Couldn’t update profiles',`<p role="alert">${esc(data.error)}</p><div class="actions"><button id="ok">Close</button></div>`)
       $('#ok').onclick=close
     }
   }else{

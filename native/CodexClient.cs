@@ -17,7 +17,7 @@ sealed class Daily
 
 sealed class ProfileSnapshot
 {
-    public string userId, email, workspace, plan;
+    public string userId, email, workspaceId, workspace, plan;
     public long? lifetimeTokens;
     public Daily[] dailyUsageBuckets;
 }
@@ -101,6 +101,8 @@ sealed class CodexClient : IDisposable
             if (!Equals(Get(data,"id"), id) || data.ContainsKey("method")) continue;
             var error = Get(data,"error") as Json;
             if (error != null) {
+                if(method=="accountSession/list") throw new UserError("That profile is already included. Codex couldn’t list other workspaces. Select your workspace during browser sign-in and retry.");
+                if(method=="accountSession/switch") throw new UserError("Codex couldn’t switch to that workspace. Select it during browser sign-in and complete any required organization sign-in.");
                 if (Equals(Get(error,"code"), -32601)) throw new UserError("Update Codex to a version that supports profile usage.");
                 if (method == "account/login/start") throw new UserError("Could not start ChatGPT sign-in. Close any other login attempt and retry.");
                 if (method == "account/logout") throw new UserError("Codex could not sign out this profile. Please try again.");
@@ -121,8 +123,8 @@ sealed class CodexClient : IDisposable
             try {
                 if (!initialized) {
                     await Call("initialize", new {
-                        clientInfo = new { name = "tokentally", title = "TokenTally", version = "3.0.3" },
-                        capabilities = new {}
+                        clientInfo = new { name = "tokentally", title = "TokenTally", version = "3.0.4" },
+                        capabilities = new { experimentalApi = true }
                     }, stop).ConfigureAwait(false);
                     Send(new { method = "initialized", @params = new {} });
                     initialized = true;
@@ -150,6 +152,7 @@ sealed class CodexClient : IDisposable
         if (!Equals(Get(account,"type"), "chatgpt")) throw new UserError(NoSession);
         var info = new ProfileSnapshot {
             userId = Get(result,"userId") as string, email = Get(account,"email") as string,
+            workspaceId = Get(Get(result,"workspaceRouting") as Json,"chatgptAccountId") as string,
             workspace = Get(account,"workspaceName") as string, plan = Get(account,"planType") as string
         };
         if (String.IsNullOrWhiteSpace(info.userId) && String.IsNullOrWhiteSpace(info.email)) throw new UserError(Invalid);
@@ -162,7 +165,7 @@ sealed class CodexClient : IDisposable
             var first = await Identity(stop).ConfigureAwait(false);
             var result = await Call("account/usage/read", null, stop).ConfigureAwait(false);
             var last = await Identity(stop).ConfigureAwait(false);
-            if (last.userId != first.userId || last.email != first.email || last.workspace != first.workspace)
+            if (last.userId != first.userId || last.email != first.email || last.workspaceId != first.workspaceId || last.workspace != first.workspace)
                 throw new UserError("The active account changed during the update. Refresh to try again.");
             var summary = Get(result,"summary") as Json;
             if (summary == null) throw new UserError(Invalid);
@@ -203,6 +206,42 @@ sealed class CodexClient : IDisposable
                     throw new UserError("ChatGPT sign-in did not finish. Try again and approve the connection in your browser.");
                 return await Identity(stop).ConfigureAwait(false);
             }
+        });
+    }
+
+    string sessionId;
+    string[] alternatives;
+
+    public Task<string[]> OtherWorkspaces(ProfileSnapshot current,CancellationToken ct)
+    {
+        if(!managed) throw new UserError("Your existing Codex session is read-only.");
+        return Run(ct,30,async stop=>{
+            var result=await Call("accountSession/list",new {refreshWorkspaceMetadata=true},stop).ConfigureAwait(false);
+            var sessions=Get(result,"sessions") as System.Collections.IList;
+            var active=sessions==null?null:sessions.OfType<Json>().SingleOrDefault(s=>Equals(Get(s,"isActive"),true));
+            sessionId=Get(active,"sessionId") as string;
+            var choices=Get(active,"workspaces") as System.Collections.IList;
+            if(choices==null || String.IsNullOrEmpty(sessionId)) return new string[0];
+            var available=choices.OfType<Json>().Where(w=>Get(w,"accountId") is string &&
+                !Equals(Get(w,"accountId"),current.workspaceId) &&
+                !Equals(Get(w,"accountId"),Get(active,"selectedWorkspaceAccountId")) &&
+                !Equals(Get(w,"isDeactivated"),true) && !Equals(Get(w,"canAccessWithSession"),false)).ToArray();
+            alternatives=available.Select(w=>(string)Get(w,"accountId")).ToArray();
+            return available.Select((w,i)=>Equals(Get(w,"kind"),"personal")?"Personal":
+                String.IsNullOrWhiteSpace(Get(w,"name") as string)?"Workspace "+(i+1):(string)Get(w,"name")).ToArray();
+        });
+    }
+
+    public Task<ProfileSnapshot> SelectWorkspace(int index,CancellationToken ct)
+    {
+        if(!managed || alternatives==null || index<0 || index>=alternatives.Length)
+            throw new UserError("Invalid workspace selection.");
+        return Run(ct,45,async stop=>{
+            string accountId=alternatives[index];
+            await Call("accountSession/switch",new {sessionId,accountId,allowBrowserLogin=false},stop).ConfigureAwait(false);
+            var selected=await Identity(stop).ConfigureAwait(false);
+            if(selected.workspaceId!=accountId) throw new UserError("Codex did not confirm the selected workspace. Sign in to it in the browser and retry.");
+            return selected;
         });
     }
 

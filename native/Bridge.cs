@@ -1,5 +1,6 @@
 using System;
 using System.Threading;
+using System.Threading.Tasks;
 using System.Web.Script.Serialization;
 using Microsoft.Web.WebView2.Core;
 
@@ -23,12 +24,26 @@ sealed class Bridge
     CancellationTokenSource active;
     int pending;
     bool closed;
+    TaskCompletionSource<int> selection;
 
     public Bridge(CoreWebView2 web, string root)
     {
         this.web = web;
         profiles = new Profiles(root);
+        profiles.PickWorkspace=Pick;
         web.WebMessageReceived += Receive;
+    }
+
+    async Task<int> Pick(string[] names,CancellationToken ct)
+    {
+        var source=new TaskCompletionSource<int>(TaskCreationOptions.RunContinuationsAsynchronously);
+        selection=source;
+        try {
+            using(ct.Register(()=>source.TrySetCanceled())) {
+                Reply(new {request=pending,workspaces=names});
+                return await source.Task;
+            }
+        } finally { selection=null; }
     }
 
     public void Close()
@@ -52,6 +67,11 @@ sealed class Bridge
         catch (Exception) { return; }
         if (c == null || c.request < 1) return;
         int request = c.request;
+        if(c.action=="workspace") {
+            int index;
+            if(selection!=null && request==pending && Int32.TryParse(c.id,out index)) selection.TrySetResult(index);
+            return;
+        }
         if (c.action == "cancel")
         {
             if (active != null && pending == request) active.Cancel();

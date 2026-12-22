@@ -43,6 +43,8 @@ progress{width:100%;accent-color:var(--purple)}
 #status:not(:empty){position:fixed;bottom:28px;left:50%;transform:translateX(-50%);background:#e2dbff;color:#21183d;border-radius:9px;padding:10px 20px;box-shadow:0 10px 30px #0003;font-weight:600}
 .actions{gap:11px;justify-content:flex-end}
 dialog .actions{margin-top:25px}
+.choices{display:grid;gap:10px}
+.choices button{justify-content:flex-start;text-align:left;overflow-wrap:anywhere}
 .warning,.issue td,.stale{color:#ffd595}
 .warning,.empty{margin-top:18px}
 .overview{display:grid;grid-template-columns:44% 1fr;align-items:center;gap:5%;margin:25px 0 34px;background:var(--panel);border-radius:var(--radius);border:1px solid var(--line);padding:27px 32px 29px}

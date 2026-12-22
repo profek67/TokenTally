@@ -13,7 +13,7 @@ Use Windows x64 with .NET Framework 4.8, Microsoft Edge WebView2 Runtime and a c
 
 Each refresh replaces the previous value. The counter can lag behind your latest activity. A failed read keeps a clearly marked saved count where available. Unavailable profiles without a saved count are excluded. The chart shows 28 calendar days ending on the latest reporting date. Partial bars sum available readings. A gray dot means no data. Hover or focus a bar to see its coverage. They are never added to the lifetime figure.
 
-Duplicate detection uses the user ID with an email fallback and the workspace name available from Codex. For the same user, two workspaces with identical or missing names can appear as one. If a workspace is renamed, remove and reconnect its old entry.
+TokenTally checks the user and workspace IDs together. Existing connections pick up their workspace IDs on successful refresh. When an ID is unavailable, TokenTally checks the plan and workspace name. If browser sign-in returns an existing profile, TokenTally offers other accessible workspaces reported by Codex. This uses experimental workspace support and only changes the new, isolated connection. Some workspaces require a separate organization sign-in in your browser.
 
 ## Privacy and sharing
 

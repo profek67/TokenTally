@@ -176,8 +176,24 @@ sealed class Profiles
         bool bothIds=!String.IsNullOrWhiteSpace(a.userId) && !String.IsNullOrWhiteSpace(b.userId);
         bool sameUser=bothIds ? a.userId==b.userId :
             !String.IsNullOrWhiteSpace(a.email) && String.Equals(a.email,b.email,StringComparison.OrdinalIgnoreCase);
-        return sameUser && (String.IsNullOrWhiteSpace(a.workspace) || String.IsNullOrWhiteSpace(b.workspace) ||
-            String.Equals(a.workspace,b.workspace,StringComparison.OrdinalIgnoreCase));
+        if(!sameUser) return false;
+        if(!String.IsNullOrWhiteSpace(a.workspaceId) && !String.IsNullOrWhiteSpace(b.workspaceId))
+            return a.workspaceId==b.workspaceId;
+        // Older snapshots lack IDs. Keep an unnamed personal plan separate from an organization.
+        if(Personal(a.plan) && Organization(b.plan) || Personal(b.plan) && Organization(a.plan)) return false;
+        return String.IsNullOrWhiteSpace(a.workspace) || String.IsNullOrWhiteSpace(b.workspace) ||
+            String.Equals(a.workspace,b.workspace,StringComparison.OrdinalIgnoreCase);
+    }
+
+    static bool Personal(string plan)
+    {
+        return new[]{"free","go","plus","pro","prolite","promax"}.Contains(plan);
+    }
+
+    static bool Organization(string plan)
+    {
+        return new[]{"team","business","enterprise","edu","edu_plus","edu_pro","ent26","enterprise_cbp_automation",
+            "enterprise_cbp_usage_based","self_serve_business_prolite","self_serve_business_usage_based"}.Contains(plan);
     }
 
     static object View(List<Entry> entries)
@@ -191,7 +207,8 @@ sealed class Profiles
             if(s!=null && !duplicate && s.lifetimeTokens.HasValue) used.Add(s);
             rows.Add(new {
                 item.id,item.error,item.updated,duplicate,
-                email=s==null?null:s.email, workspace=s==null?null:s.workspace,plan=s==null?null:s.plan,
+                email=s==null?null:s.email, workspace=s==null?null:
+                    String.IsNullOrWhiteSpace(s.workspace) && Personal(s.plan)?"Personal":s.workspace,plan=s==null?null:s.plan,
                 tokens=s==null || !s.lifetimeTokens.HasValue?null:s.lifetimeTokens.Value.ToString(System.Globalization.CultureInfo.InvariantCulture),
                 days=s==null?null:s.dailyUsageBuckets
             });
@@ -227,6 +244,8 @@ sealed class Profiles
         catch(Exception) { entry.error="Unable to read this profile. Check Codex and refresh."; }
     }
 
+    public Func<string[],CancellationToken,Task<int>> PickWorkspace { get; set; }
+
     public async Task<object> Run(string action,string id,CancellationToken ct)
     {
         var entries=Load();
@@ -251,8 +270,15 @@ sealed class Profiles
             try {
                 using(var client=new CodexClient(exe,home)){
                     entry.data=await client.Login(ct);
+                    if(PickWorkspace!=null && entries.Any(e=>Same(e.data,entry.data))) {
+                        var names=await client.OtherWorkspaces(entry.data,ct);
+                        if(names.Length>0) {
+                            int choice=await PickWorkspace(names,ct);
+                            entry.data=await client.SelectWorkspace(choice,ct);
+                        }
+                    }
                     if(entries.Any(e=>Same(e.data,entry.data)))
-                        throw new UserError("That profile is already included. Choose another account or workspace in the browser.");
+                        throw new UserError("This workspace is already included. Choose a different workspace in the browser when you sign in.");
                     // Keep the confirmed sign-in if the usage service is temporarily unavailable.
                     try { await Update(entry,client,ct); }
                     catch(UserError ex) { entry.error=ex.Message; }

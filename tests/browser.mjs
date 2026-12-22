@@ -18,7 +18,8 @@ try {
     window.chrome.webview={
       addEventListener(t,fn){listener=fn},
       postMessage({action,request,id}){
-        if(action==='add')rows.push(row('mel','Free','123',1))
+        if(action==='add')return setTimeout(()=>listener({data:{request,workspaces:['Design & Research','Studio']}}),20)
+        if(action==='workspace'&&id==='1')rows.push({...row('mel','Team','123',1),email:'sam@example.com',workspace:'Studio'})
         if(action==='remove')rows=rows.filter(p=>p.id!==id)
         if(action==='refresh'&&window.offline) rows[0].error='Could not connect.'
         setTimeout(()=>listener({data:{request,result:rows}}),action==='add'?200:20)
@@ -42,6 +43,7 @@ try {
   assert.doesNotMatch(await page.innerHTML('main'),/@example/)
   await page.click('#add')
   await page.waitForSelector('dialog[open]')
+  await page.click('[data-workspace="1"]')
   await ready()
   assert.equal(await page.innerText('#total'),'1,699,621,135')
   await page.locator('[data-manage]').last().click()
