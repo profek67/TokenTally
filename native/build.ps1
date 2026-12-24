@@ -29,4 +29,9 @@ try {
     $options += '/reference:System.Web.Extensions.dll,System.Security.dll'
     & "$env:WINDIR/Microsoft.NET/Framework64/v4.0.30319/csc.exe" @options App.cs Bridge.cs Profiles.cs CodexClient.cs
     if ($LASTEXITCODE) { throw 'Windows build failed.' }
+    $file = if ($Smoke) { 'Smoke.exe' } else { 'TokenTally.exe' }
+    $version = (Get-Content ../package.json -Raw | ConvertFrom-Json).version
+    if ((Get-Item $file).VersionInfo.FileVersion -ne "$version.0") {
+        throw "Windows file version does not match package version $version."
+    }
 } finally { Pop-Location }

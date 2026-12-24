@@ -1,0 +1,5 @@
+#!/bin/sh
+set -eu
+[ "$(git symbolic-ref -q HEAD)" = refs/heads/main ] || exit 0
+[ "$(git remote get-url --push origin)" = https://github.com/profek67/TokenTally.git ] || exit 0
+git diff --cached --quiet -- src native build.mjs package.json package-lock.json || node .githooks/version.mjs

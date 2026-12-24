@@ -1,0 +1,11 @@
+#!/bin/sh
+set -eu
+[ "$(git symbolic-ref -q HEAD)" = refs/heads/main ] || exit 0
+[ "$(git remote get-url --push origin)" = https://github.com/profek67/TokenTally.git ] || exit 0
+for state in rebase-merge rebase-apply sequencer; do
+  [ ! -e "$(git rev-parse --git-path "$state")" ] || exit 0
+done
+git push origin HEAD:refs/heads/main || {
+  echo "Auto-push failed. Your commit is local. Check git status and retry git push origin main." >&2
+  exit 1
+}

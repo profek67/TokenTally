@@ -1,6 +1,6 @@
 {
   "name": "tokentally",
-  "version": "3.0.5",
+  "version": "3.0.6",
   "scripts": {
     "test": "node --test tests/stats.test.js && node tests/browser.mjs",
     "build": "node build.mjs"

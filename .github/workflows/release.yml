@@ -1,0 +1,67 @@
+name: Windows release
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'src/**'
+      - 'native/**'
+      - 'build.mjs'
+      - 'package.json'
+      - 'package-lock.json'
+  workflow_dispatch:
+
+concurrency:
+  group: tokentally-windows-release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    if: github.ref == 'refs/heads/main' && github.repository == 'profek67/TokenTally'
+    runs-on: windows-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: 22
+          package-manager-cache: false
+      - run: npm ci
+      - run: npm run build
+      - run: npm test
+      - name: Test account handling with simulated profiles
+        run: |
+          & "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /codepage:65001 /out:build\ProfilesTest.exe /r:System.Web.Extensions.dll,System.Security.dll native\Profiles.cs tests\ProfilesTest.cs
+          if ($LASTEXITCODE) { throw 'Test compilation failed' }
+          ./build/ProfilesTest.exe
+      - name: Compile Windows app
+        run: ./native/build.ps1
+      - name: Publish tested EXE
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          $version = (Get-Content package.json -Raw | ConvertFrom-Json).version
+          $exe = Get-Item native/TokenTally.exe
+          if ($version -notmatch '^\d+\.\d+\.\d+$' -or $exe.VersionInfo.FileVersion -ne "$version.0") { throw 'Build version mismatch' }
+          $tag = "v$version"
+          $repo = $env:GITHUB_REPOSITORY
+          $sha = $env:GITHUB_SHA
+          $latest = gh api "repos/$repo/releases/latest" --jq .tag_name
+          if ([version]$latest.TrimStart('v') -ge [version]$version) {
+            if ($latest -eq $tag -and (gh api "repos/$repo/commits/$tag" --jq .sha) -eq $sha) {
+              Write-Host 'Already published this commit.'
+              exit 0
+            }
+            throw "Version $tag is not newer than $latest. Check the local version hook."
+          }
+          $hash = (Get-FileHash $exe.FullName).Hash.ToLowerInvariant()
+          $notes = "Download TokenTally.exe for Windows x64. Requires an existing Codex installation and WebView2. Unsigned build from $sha. SHA-256 $hash"
+          gh release create $tag $exe.FullName --repo $repo --target $sha --draft --title "TokenTally $tag for Windows" --notes $notes
+          $asset = gh release view $tag --repo $repo --json assets --jq '.assets[0]' | ConvertFrom-Json
+          if ($asset.name -ne 'TokenTally.exe' -or $asset.size -ne $exe.Length) { throw 'Release asset mismatch' }
+          gh release edit $tag --repo $repo --draft=false --latest

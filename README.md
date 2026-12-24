@@ -25,6 +25,14 @@ Share **TokenTally.exe** or this clean source package. The app is unsigned. Reci
 
 ## Build and test
 
+### Automatic publishing
+
+On the maintainer PC, Git hooks increment the patch version for staged app changes on main and push completed commits to the official repository. Only committed files are pushed. For a new maintainer checkout, review the hooks before enabling them with `git config --local core.hooksPath .githooks`. Disable them with `git config --local --unset core.hooksPath`. A manual version increase takes precedence.
+
+[Windows release runs](https://github.com/profek67/TokenTally/actions/workflows/release.yml) build and test app changes on main before publishing TokenTally.exe. Documentation-only pushes skip publishing. Without the hooks, increase the app version before pushing. If the push fails, the commit remains local. If a build fails, the previous public release remains available.
+
+### Local builds
+
 Use PowerShell 7, Node.js 22 or later, Chrome, the .NET Framework compiler and internet access for the build dependencies. Run in the extracted source directory.
 
 ```powershell
