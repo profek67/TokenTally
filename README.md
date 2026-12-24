@@ -1,5 +1,9 @@
 # TokenTally 3
 
+**[Download TokenTally.exe for Windows x64](https://github.com/profek67/TokenTally/releases/latest/download/TokenTally.exe)** · [Release notes](https://github.com/profek67/TokenTally/releases/latest)
+
+Open the EXE to get started. TokenTally automatically looks for an existing Codex installation. You can skip downloading the source code.
+
 TokenTally combines the Lifetime tokens shown on your ChatGPT profiles. [OpenAI describes the metric](https://help.openai.com/en/articles/20001539-shareable-profiles-in-chatgpt) as Work and Codex token activity in the selected workspace. Chat message counts are separate. The app reads the totals from [Codex app server](https://learn.chatgpt.com/docs/app-server#7-token-usage-chatgpt) through `account/usage/read`. There is no browser extension, chat client, export step or token estimate.
 
 ## Get started
