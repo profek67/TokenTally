@@ -10,7 +10,7 @@ using Microsoft.Web.WebView2.WinForms;
 
 [assembly: AssemblyTitle("TokenTally")]
 [assembly: AssemblyProduct("TokenTally")]
-[assembly: AssemblyVersion("3.0.4.0")]
+[assembly: AssemblyVersion("3.0.5.0")]
 
 static class App
 {
@@ -58,7 +58,7 @@ static class App
         Application.EnableVisualStyles();
         var bounds = Screen.PrimaryScreen.WorkingArea;
         var window = new Form {
-            Text = "TokenTally", Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath),
+            Text = "TokenTally v" + Bundle.GetName().Version.ToString(3), Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath),
             BackColor = Color.FromArgb(17, 18, 25), StartPosition = FormStartPosition.Manual
         };
         using (var graphics = window.CreateGraphics()) {
