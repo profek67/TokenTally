@@ -21,6 +21,10 @@ button svg,.metric svg{width:17px;height:17px;stroke-width:1.85;flex:none}
 .link{color:var(--purple);font-size:14px}
 .wrap{max-width:1190px;width:90%;margin:auto}
 header{border-bottom:1px solid var(--line)}
+@media screen{
+  html{scroll-padding-top:82px}
+  body>header{position:sticky;top:0;z-index:5;background:var(--bg)}
+}
 header .wrap{height:72px}
 .line,.title,.actions,.inline,.tools,.brand,nav,footer,.who,.sync,.legend,.segments,.figure,.minis,.badges>div,.scale,.state{display:flex;align-items:center}
 .line,footer{justify-content:space-between;gap:10px}

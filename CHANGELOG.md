@@ -1,5 +1,9 @@
 # Changelog
 
+## 4.2.1
+
+- Keep the navigation bar visible when switching tabs and scrolling through long pages.
+
 ## 4.2.0
 
 - Open linked profiles in separate desktop windows without restarting the default app. This experimental feature requires the Microsoft Store desktop app. Verify the account shown before working.

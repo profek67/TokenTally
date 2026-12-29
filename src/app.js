@@ -410,7 +410,7 @@ function go(name){
     if(!$('#prefs').reportValidity())return
     document.activeElement.blur()
   }else if(name==='Settings')previous=page
-  $('#status').textContent='';page=name;render();window.scrollTo(0,0);main.focus()
+  $('#status').textContent='';page=name;render();window.scrollTo(0,0);main.focus({preventScroll:true})
 }
 function copy(){
   const total=$('#total')

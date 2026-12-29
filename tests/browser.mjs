@@ -52,6 +52,17 @@ try {
   await ready()
   assert.equal(await page.innerText('#total'),'1,699,621,012')
   await page.evaluate(()=>document.fonts.ready)
+  for(const width of [1184,762]){
+    await page.setViewportSize({width,height:525})
+    for(const name of ['Records','Analytics','Profiles','Settings','Wrapped','Overview']){
+      await page.click('nav [data-page="'+name+'"]')
+      assert.equal(await page.evaluate(()=>window.scrollY),0,name+' should start at the top')
+      await page.evaluate(()=>window.scrollTo(0,document.body.scrollHeight))
+      assert.equal((await page.locator('body>header').boundingBox()).y,0,name+' navigation stays visible')
+    }
+  }
+  await page.setViewportSize({width:1184,height:780})
+  await page.evaluate(()=>window.scrollTo(0,0))
   await page.screenshot({path:'build/dashboard.png'})
   assert.equal(await page.locator('.bar.partial').count(),27)
   assert.equal(await page.locator('.bar.full').count(),1)
