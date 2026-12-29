@@ -137,7 +137,14 @@ tbody tr:hover:not(.issue){background:color-mix(in srgb,var(--purple) 5%,transpa
 #models td i{display:inline-block;width:9px;height:9px;border-radius:3px;margin-right:9px}
 .rateLine{margin:12px 0;display:flex;align-items:baseline;justify-content:space-between;gap:10px;flex-wrap:wrap}
 .rateLine b{min-width:24%;font-weight:550}
-#models details{margin-top:12px;font-size:14px}
+#models .actions{flex-wrap:wrap;justify-content:flex-end}
+#rescan{color:#19132e;background:var(--main);border-color:transparent;min-width:115px}
+#rescan:hover:enabled{background:#c7baff}
+.modelFooter{display:flow-root;margin-top:14px}
+.modelFooter button{float:right;padding:6px 11px;font-size:13px;color:var(--purple)}
+#models details{margin-top:6px;font-size:14px}
+#models summary{width:fit-content}
+@media print{#models [data-rescan]{display:none}}
 @media(max-width:780px){
   #models td,#models th{font-size:12px;padding-inline:3px}
   .modelTotals{gap:9px}

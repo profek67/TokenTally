@@ -20,6 +20,7 @@ try {
     window.chrome.webview={
       addEventListener(t,fn){listener=fn},
       postMessage({action,request,id}){
+        if(action==='models'&&window.scanError)return setTimeout(()=>listener({data:{request,error:'Unavailable'}}),50)
         if(action==='models')return setTimeout(()=>listener({data:{request,result:[
           {date:'2026-11-28',model:'gpt-6.3-astra',input:12000000,cached:10000000,output:500000},
           {date:'2026-11-21',model:'gpt-6.2-sol',input:10000000,cached:3000000,output:800000},
@@ -106,6 +107,19 @@ try {
   assert.match(await page.innerText('#models'),/GPT-6.3 Astra/)
   assert.match(await page.innerText('#models'),/\$40\.00/)
   assert.equal(await page.innerText('#localCost'),'$62.38')
+  await page.click('#models summary')
+  await page.evaluate(()=>window.scanError=true)
+  await page.click('.modelFooter button')
+  await page.waitForSelector('#models [role=alert]')
+  assert.equal(await page.innerText('#localCost'),'$62.38')
+  assert.equal(await page.locator('#models details[open]').count(),1)
+  await page.evaluate(()=>window.scanError=false)
+  await page.click('#rescan')
+  await page.waitForFunction(()=>document.querySelector('#status').textContent==='Models and cost refreshed')
+  assert.match(await page.innerText('#models .actions small'),/Updated/)
+  assert.equal(await page.locator('#models [role=alert]').count(),0)
+  await page.click('#models summary')
+  await page.evaluate(()=>document.getElementById('status').textContent='')
   await page.locator('.bar').last().click()
   assert.match(await page.innerText('dialog'),/GPT-6.3 Astra/)
   await page.click('#close')

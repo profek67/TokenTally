@@ -84,9 +84,12 @@ host?.addEventListener('message',({data})=>{
   if(modelRequest&&data.request===modelRequest){
     modelRequest=0
     modelError=!!data.error||!Array.isArray(data.result)
-    localUsage=modelError?[]:data.result
-    scannedAt=Date.now()
+    if(!modelError){
+      localUsage=data.result
+      scannedAt=Date.now()
+    }
     showModels()
+    if(page==='Analytics'&&manualScan)notice(modelError?'Refresh failed':'Models and cost refreshed')
     return
   }
   if(!pending||pending.request!==data.request)return
@@ -308,11 +311,12 @@ function overview(t,s,list){
   <section class="accounts"><div class="line sub"><h2>${filter?'Selected profile':'Profiles'}</h2><button class="plain link" data-page="Profiles">Manage profiles ${icon('ArrowUpRight')}</button></div>
   ${list.length?table(list,t.total):'<p>Choose Add profile to connect your first account.</p>'}</section>`
 }
-let localUsage=null,modelRequest=0,modelError=false,scannedAt=0
-function scanModels(){
+let localUsage=null,modelRequest=0,modelError=false,scannedAt=0,manualScan=false
+function scanModels(manual=false){
   if(!host||modelRequest)return
   modelRequest=++counter
   modelError=false
+  manualScan=manual
   host.postMessage({action:'models',request:modelRequest})
   showModels()
 }
@@ -324,14 +328,18 @@ function showModels(){
   const start=last&&range?new Date(Date.parse(last)-(range-1)*86400000).toISOString().slice(0,10):''
   const report=modelReport(localUsage||[],start,last)
   const {items,total,dollars,credits,priced,credited}=report
-  const title=`<div class="line"><h2>Models & cost</h2><button id="rescan" ${modelRequest?'disabled':''}>${icon('RefreshCw')}${modelRequest?'Reading…':'Refresh models'}</button></div>
+  const expanded=box.querySelector('details')?.open
+  const refresh=`${icon('RefreshCw')}${modelRequest?'Refreshing…':'Refresh'}`
+  const busy=modelRequest?'disabled class="working"':''
+  const updated=scannedAt?'Updated '+new Date(scannedAt).toLocaleTimeString():''
+  const title=`<div class="line"><h2>Models & cost</h2><div class="actions"><small>${updated}</small><button id="rescan" data-rescan aria-label="Refresh models and cost" ${busy}>${refresh}</button></div></div>
     <p>This PC · Default Codex folder · Independent of profile filter${last?' · '+(start?date(start,true)+' – '+date(last,true):'Through '+date(last,true)):''}</p>`
   const coverage=n=>n===total?'All recorded tokens':num(total-n)+' tokens excluded'
   const dollarsText=n=>n>0&&n<.01?'&lt;$0.01':n.toLocaleString('en-US',{style:'currency',currency:'USD'})
   const decimal=n=>n.toLocaleString('en-US',{maximumFractionDigits:3})
   const count=new Set(items.map(m=>m.id.split(' · ')[0])).size
   $('#localCost').innerHTML=priced?dollarsText(dollars):modelRequest?'…':'—'
-  box.innerHTML=title+(modelError?'<p class="warn">Couldn’t read local usage. Refresh models to try again.</p>':!total?`<p role="status">${modelRequest?'Reading local token counts…':'No local model readings for this period.'}</p>`:`
+  box.innerHTML=title+(modelError?'<p role="alert" class="warn">Refresh failed. '+(total?'Showing the last successful reading.':'Try again.')+'</p>':'')+(!total?`<p role="status">${modelRequest?'Reading local token counts…':'No local model readings for this period.'}</p>`:`
     <div class="modelTotals">
       ${metric('Layers','Local tokens',short(total),count+(count===1?' model detected':' models detected'))}
       ${metric('Coins','API equivalent',priced?dollarsText(dollars):'—',coverage(priced))}
@@ -341,11 +349,12 @@ function showModels(){
     <table><thead><tr><th>Model</th><th>Uncached input</th><th>Cached input</th><th>Output</th><th>Est. USD</th></tr></thead><tbody>
     ${items.map((m,i)=>`<tr><td><i style="background:${colors[i%colors.length]}"></i>${names(m.id)}</td>${[m.input,m.cached,m.output].map(n=>`<td title="${num(n)}">${short(n)}</td>`).join('')}<td>${m.api?dollarsText(m.cost):'—'}</td></tr>`).join('')}</tbody></table>
     <p>Estimates use recorded requests at Standard speed. Subscription allowances, tools and speed adjustments affect actual charges. A dash means no verified rate.</p>
-    <details><summary>OpenAI rates & calculation</summary>
+    <div class="modelFooter"><button data-rescan aria-label="Refresh models and cost" ${busy}>${refresh}</button>
+    <details ${expanded?'open':''}><summary>OpenAI rates & calculation</summary>
     <p>Standard rates per million tokens, checked Dec 30, 2026. Multiply uncached input, cached input and output by their respective prices, then add the results. Long rates apply above 272,000 input tokens where published.</p>
     ${items.map(m=>`<div class="rateLine"><b>${names(m.id)}</b><small>USD · ${m.api?m.api.map(n=>'$'+n).join(' / '):'Unavailable'}</small><small>Credits · ${m.credit?m.credit.join(' / '):'Unavailable'}</small></div>`).join('')}
     <small>OpenAI API pricing · developers.openai.com/api/docs/pricing</small><small>ChatGPT Plus, Pro and Business · help.openai.com/en/articles/12642688</small>
-    </details>`)
+    </details></div>`)
   draw()
 }
 function analytics(t,s){
@@ -485,7 +494,7 @@ document.addEventListener('click',e=>{
   const b=e.target.closest('button')
   if(!b||b.disabled||b.id==='close')return
   const d=b.dataset,id=b.id
-  if(id==='rescan')return scanModels()
+  if(b.hasAttribute('data-rescan'))return scanModels(true)
   if(id==='modelLink'){if(page!=='Analytics')go('Analytics');$('#models').scrollIntoView();return}
   if(d.start)return breakdown(d.start,d.end)
   if(d.page)return go(d.page)

@@ -1,5 +1,9 @@
 # Changelog
 
+## 4.3.1
+
+- Refresh Models & cost from either end of the report. See the last update time and keep the previous results if a refresh fails.
+
 ## 4.3.0
 
 - View local model usage, Standard API cost estimates and credit estimates using OpenAI rates.
