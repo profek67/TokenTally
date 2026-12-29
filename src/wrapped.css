@@ -16,7 +16,9 @@
 .wr-art canvas{display:block;width:100%;border-radius:5px}
 .wr-note{color:var(--soft);display:flex;align-items:flex-start;font-size:14px;line-height:1.5;gap:9px}
 .wr-note svg{width:19px;height:19px;flex:none;color:var(--mint);margin-top:1px}
-.wr-tools .wr-save{width:100%;min-height:44px}
+.wr-actions{display:flex;gap:8px;flex-wrap:wrap}
+.wr-actions button{flex:1 0 auto;min-height:44px;padding:9px}
+.wr-tools textarea{font:inherit;font-size:14px;border:1px solid var(--line);background:var(--bg);color:var(--text);border-radius:9px;resize:vertical;padding:10px;width:100%}
 .wr-status{margin-top:-15px;font-size:13px;color:var(--soft);text-align:center}
 @container (max-width:740px){
   .wr-tools{gap:18px}

@@ -1,4 +1,4 @@
-import {createElement, Download, ShieldCheck, Check} from 'lucide'
+import {createElement, Copy, Download, ShieldCheck, Check} from 'lucide'
 
 const palettes = [
   ['Aurora','#100f26','#a289ff','#6ef1d6','#f7f6ff'],
@@ -7,6 +7,7 @@ const palettes = [
   ['Paper','#f4f0e6','#4734bf','#dc5036','#20172b']
 ]
 const styles = ['Orbit','Ripple','Stack']
+let color=0, style=0
 const fmt = n => n == null ? '—' : n.toLocaleString('en-US')
 
 function artwork(ctx, style, a, b) {
@@ -102,13 +103,22 @@ export function wrapped({total,peak,active,streak,counted,range,save}) {
       <h2>Customize your card</h2>
       <fieldset><legend>Color palette</legend><div class="wr-colors"></div></fieldset>
       <fieldset><legend>Artwork</legend><div class="wr-art"></div></fieldset>
-      <p class="wr-note">Your card includes usage statistics only. Account names and emails stay private.</p>
-      <button class="primary wr-save">Save PNG</button>
+      <p class="wr-note">The card and summary omit names, emails and workspace details.</p>
+      <div class="wr-actions"><button class="primary wr-save">Save PNG</button><button class="wr-copy">Copy summary</button></div>
       <p class="wr-status" role="status">1080 × 1350 px</p>
+      <textarea hidden readonly rows="5" aria-label="Usage summary"></textarea>
     </div>`
   const find=s=>view.querySelector(s)
   const canvas=find('canvas')
-  canvas.setAttribute('aria-label',`TokenTally Wrapped. ${fmt(total)} lifetime tokens across ${fmt(counted)} profiles. ${range||''}. Peak daily tokens ${fmt(peak)}, active days ${fmt(active)}, best streak ${fmt(streak)} days.`)
+  const summary=[
+    'TokenTally Wrapped',
+    counted?`${fmt(total)} lifetime Work and Codex tokens across ${fmt(counted)} profile${counted===1?'':'s'}.`:'No profiles counted.',
+    active==null?'':range,
+    peak==null?'':`Peak daily tokens · ${fmt(peak)}`,
+    active==null?'':`Active days · ${fmt(active)}`,
+    streak==null?'':`Best streak · ${fmt(streak)} day${streak===1?'':'s'}`
+  ].filter(Boolean).join('\n')
+  canvas.setAttribute('aria-label',summary)
   const icon=source=>{
     const svg=createElement(source)
     svg.setAttribute('aria-hidden','true')
@@ -117,7 +127,22 @@ export function wrapped({total,peak,active,streak,counted,range,save}) {
   const button=find('.wr-save')
   button.prepend(icon(Download))
   find('.wr-note').prepend(icon(ShieldCheck))
-  let color=0, style=0
+  const copy=find('.wr-copy'), status=find('.wr-status'), fallback=find('textarea')
+  copy.prepend(icon(Copy))
+  copy.disabled=!counted
+  copy.onclick=async()=>{
+    try{
+      await navigator.clipboard.writeText(summary)
+      fallback.hidden=true
+      status.textContent='Summary copied'
+    }catch{
+      fallback.value=summary
+      fallback.hidden=false
+      fallback.focus()
+      fallback.select()
+      status.textContent='Press Ctrl+C to copy the selected summary.'
+    }
+  }
   const render=()=>{
     paint(canvas,{total,peak,active,streak,counted,range},color,style)
     view.querySelectorAll('.wr-colors button').forEach((b,i)=>b.setAttribute('aria-pressed',i===color))
@@ -153,14 +178,16 @@ export function wrapped({total,peak,active,streak,counted,range,save}) {
   const fonts=document.fonts.load('700 60px DM').catch(()=>{})
   fonts.then(render)
   button.disabled=!counted
-  if(!counted)find('.wr-status').textContent='Connect a profile to export your card.'
+  if(!counted)status.textContent='Connect a profile to share your usage.'
   button.onclick=async()=>{
     button.disabled=true
+    fallback.hidden=true
+    status.textContent='1080 × 1350 px'
     try {
       await fonts
       await save(canvas.toDataURL('image/png').split(',')[1])
     }catch{
-      find('.wr-status').textContent='Couldn’t save the image. Choose another location and retry.'
+      status.textContent='Couldn’t save the image. Choose another location and retry.'
     }finally{button.disabled=false}
   }
   return view

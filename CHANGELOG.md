@@ -1,5 +1,13 @@
 # Changelog
 
+## 4.1.0
+
+- Switch Codex from Overview, Profiles or Ctrl+Shift+S. Open a linked account directly from its row.
+- Search and sort profiles, compare periods, inspect chart and calendar dates, and explore the top five days in Records.
+- Copy anonymous Wrapped summaries and retain style choices while navigating.
+
+- Open Settings directly from the navigation bar or with Ctrl+comma. Preview costs, see reported usage alongside alert thresholds and change themes instantly.
+
 ## 4.0.0
 
 - Filter the dashboard by profile while keeping a combined tray total.

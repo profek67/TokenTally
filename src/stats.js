@@ -25,6 +25,21 @@ export function totals(rows,range=28){
 }
 
 
+export function trend(rows,range){
+  if(!range)return null
+  const {days,counted,missing}=totals(rows,range*2)
+  if(missing||!days.length)return null
+  let previous=0,current=0,pairs=0
+  for(let i=0;i<range;i++){
+    const before=days[i],after=days[i+range]
+    if(before.profiles!==counted||after.profiles!==counted)continue
+    previous+=before.tokens
+    current+=after.tokens
+    pairs++
+  }
+  return previous?{percent:Number(((current-previous)*100/previous).toFixed(1)),days:pairs}:null
+}
+
 export function summary(days){
   let sum=0,active=0,peak=null,run=0,streak=0,reported=0
   for(const d of days){

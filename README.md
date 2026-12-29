@@ -21,16 +21,20 @@
 3. Choose **Add profile** and sign in through the OpenAI browser window for each additional account or workspace. Organizational restrictions still apply. If you sign into a profile already connected, TokenTally offers other accessible workspaces when Codex supplies them.
 4. The total refreshes on startup and every ten minutes. Minimize to the Windows tray for background tracking. Click the tray icon to restore the window. Close the app or choose **Quit** to exit.
 
+Open **Settings** from the top bar or press **Ctrl+,**. Themes apply immediately. Alert thresholds and rates save when you leave the field. Choose **Done** or press **Esc** to return. From Analytics, click the rate to edit it directly.
+
 ## Which switch do I use?
 
 | Goal | Control | Effect |
 |---|---|---|
 | Inspect one account | **All profiles** or click a row | Filters Overview, Analytics, Records and Wrapped. Your CLI sign-in stays unchanged. |
-| Change the active workspace | **Profiles → Switch Codex** | Shows the choices offered by your CLI. Confirm before switching. Restart existing Codex sessions to pick up changes. |
-| Work under a different linked account | **Profiles → … → Open Codex** | Pick a project folder to launch a separate terminal under that linked profile. Its Codex settings and history are separate. |
+| Change the active workspace | **Switch Codex** on Overview or Profiles, or **Ctrl+Shift+S** from any tab | Shows the choices offered by your CLI. Confirm before switching. Restart existing Codex sessions to pick up changes. |
+| Work under a different linked account | **Open Codex** under a linked profile on Overview or Profiles | Pick a project folder to launch a separate terminal under that linked profile. Its Codex settings and history are separate. |
 | Rename, recolor or remove a profile | **…** on the row | Removing This PC leaves Codex signed in. Removing an added profile signs out its separate connection. |
 
 The **This PC** row changes with the active CLI login. Its previous count leaves the total unless separately connected. Previously observed daily history is retained locally for when you return. Global switching across multiple logins is offered only on CLI versions that report support. Workspace selection uses experimental Codex features.
+
+Search and sort on Profiles to find an account. Click a chart bar, calendar day or top day in Records to see the contribution from each profile. Overview and Analytics compare the selected range to the previous period using only matching days with complete coverage across counted profiles. Wrapped can also copy an anonymous text summary.
 
 ## What is measured?
 

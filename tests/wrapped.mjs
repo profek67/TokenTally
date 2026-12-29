@@ -12,6 +12,14 @@ try {
     document.body.append(card.wrapped(values))
   })
   assert.match(await page.getByRole('img').getAttribute('aria-label'),/9,007,199,254,740,993/)
+  await page.evaluate(()=>Object.defineProperty(navigator,'clipboard',{value:{writeText:text=>window.copied=text}}))
+  const copy=page.getByRole('button',{name:'Copy summary'})
+  await copy.click()
+  const summary=await page.evaluate(()=>window.copied)
+  assert.equal(summary,'TokenTally Wrapped\n9,007,199,254,740,993 lifetime Work and Codex tokens across 2 profiles.\nNov 1 – Nov 28\nPeak daily tokens · 123\nActive days · 22\nBest streak · 12 days')
+  await page.evaluate(()=>{navigator.clipboard.writeText=()=>Promise.reject(new Error('Clipboard denied'))})
+  await copy.click()
+  assert.equal(await page.getByLabel('Usage summary').evaluate(el=>el.value.slice(el.selectionStart,el.selectionEnd)),summary)
   let previous
   for(const [palette,art] of [['Aurora','Orbit'],['Tide','Stack'],['Sunset','Ripple'],['Paper','Orbit']]){
     await page.getByRole('button',{name:palette}).click()
@@ -26,5 +34,7 @@ try {
   }
   await page.evaluate(()=>document.body.replaceChildren(card.wrapped({counted:0,total:0n})))
   assert.ok(await page.getByRole('button',{name:'Save PNG'}).isDisabled())
-  console.log('PASS Wrapped palettes, artwork, exact numbers, PNG dimensions and empty state')
+  assert.ok(await copy.isDisabled())
+  assert.equal(await page.getByRole('button',{name:'Paper'}).getAttribute('aria-pressed'),'true')
+  console.log('PASS Wrapped palettes, artwork, exact numbers, clipboard, fallback, PNG dimensions and empty state')
 } finally {await browser.close()}

@@ -1,6 +1,6 @@
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
-import {totals,summary,groupDays,csv} from '../src/stats.js'
+import {totals,summary,groupDays,csv,trend} from '../src/stats.js'
 test('no profiles vs actual zero',()=>{
   assert.equal(totals([]).counted,0)
   assert.equal(totals([{tokens:'0'}]).counted,1)
@@ -18,6 +18,18 @@ test('chart combines all reported days, independent of lifetime total',()=>{
   assert.equal(result.total,9000n)
 })
 
+
+test('trend pairs fully covered days ending at the last report',()=>{
+  const row=values=>({tokens:'1000',days:values.map((tokens,i)=>({startDate:'2026-11-'+(20+i),tokens}))})
+  const rows=[row([1,50,2,null,2,3,0,15]),row([2,60,1,null,3,null,0,15])]
+  assert.deepEqual(trend([...rows,{duplicate:true,tokens:'9'}],4),{percent:-16.7,days:2})
+  assert.deepEqual(trend([row([3,4])],1),{percent:33.3,days:1})
+  assert.equal(trend(rows,0),null)
+  assert.equal(trend([...rows,{tokens:null}],4),null)
+  assert.equal(trend([row([0,4])],1),null)
+  assert.equal(trend([row([1])],1),null)
+  assert.equal(trend([],7),null)
+})
 
 test('weekly, monthly, gaps, streaks, and reported-only averages',()=>{
   const days=totals([{tokens:'1000',days:[['2026-11-29',4],['2026-11-30',6],['2026-12-02',0]].map(([startDate,tokens])=>({startDate,tokens}))}],0).days

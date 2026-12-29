@@ -26,11 +26,11 @@ header .wrap{height:72px}
 .line,footer{justify-content:space-between;gap:10px}
 .brand{gap:10px;font-size:22px;font-weight:760;letter-spacing:-.045em}
 .brand svg{width:31px;height:31px}
-nav{height:100%;gap:clamp(8px,1.6vw,26px)}
+nav{height:100%;gap:clamp(8px,1.1vw,19px)}
 nav button{font-weight:550;position:relative;background:none;border:none;color:var(--soft);font-size:14px;padding:9px 5px;height:100%;border-radius:0}
 nav button:hover:not(:disabled){color:var(--text);background:none}
 nav button[aria-current]{color:var(--text);font-weight:680}
-nav button[aria-current] svg,nav button:last-child svg{color:var(--purple)}
+nav button[aria-current] svg,nav button[data-page="Wrapped"] svg{color:var(--purple)}
 nav button[aria-current]:after{content:'';height:3px;position:absolute;bottom:-1px;background:var(--main);left:2px;right:2px;border-radius:3px}
 .tools{gap:7px}
 .tools svg{width:20px;height:20px}
@@ -76,7 +76,7 @@ section{border:1px solid var(--line);background:var(--panel);border-radius:16px;
 .yaxis,.ticks,.legend,.scale{font-size:12px;color:var(--soft)}
 .yaxis{width:44px;display:flex;flex-direction:column;justify-content:space-between;text-align:right;margin:-9px 0}
 .plot{flex:1;display:flex;align-items:flex-end;background:linear-gradient(var(--line) 1px,transparent 1px) 0 0/100% 50%;border-bottom:1px solid var(--line)}
-.bar{border:0;background:none;height:100%;flex:1;min-width:0;padding:0;align-items:end;cursor:crosshair;overflow:hidden;border-radius:0}
+.bar{border:0;background:none;height:100%;flex:1;min-width:0;padding:0;align-items:end;cursor:pointer;overflow:hidden;border-radius:0}
 .full{--ink:#6adabe}
 .partial{--ink:#ae98fa}
 .gap{--ink:var(--soft)}
@@ -133,8 +133,24 @@ dialog .danger,#help{margin-right:auto}
 progress{width:100%;accent-color:var(--purple);height:9px}
 input{accent-color:var(--purple)}
 input:not([type=radio]){border:1px solid var(--line);background:var(--bg);border-radius:9px;padding:11px 12px;margin-top:6px;width:100%}
+#prefs section{padding-block:0;margin-bottom:14px}
+#prefs section>div{display:grid;grid-template-columns:1fr 1.25fr;gap:8%;padding:26px 0;align-items:start}
+#prefs section>div+div{border-top:1px solid var(--line)}
+#prefs p{font-size:14px;max-width:48ch;margin-top:7px}
+#prefs>p{max-width:none}
+#prefs label{min-width:0;font-size:14px;font-weight:600}
+#prefs small{margin-top:7px}
+#prefs input:invalid+small{color:var(--warn)}
 .fields,.themes{display:flex;gap:14px}
-.themes{text-transform:capitalize}
+.fields label,.themes label{flex:1}
+.themes{gap:6px;background:var(--bg);padding:5px;border-radius:12px}
+.themes label{display:flex;align-items:center;justify-content:center;gap:7px;padding:11px 0;cursor:pointer;text-transform:capitalize;border-radius:8px;color:var(--soft);position:relative}
+.themes svg{width:18px;height:18px}
+.themes input{position:absolute;opacity:0;width:100%;height:100%;cursor:pointer;margin:0}
+.themes label:hover{background:var(--hover)}
+.themes label:has(:checked){color:var(--purple);background:var(--panel);box-shadow:0 0 0 1px var(--line),0 2px 5px #0001}
+.themes label:has(:focus-visible){outline:2px solid var(--focus)}
+@media(max-width:710px){#prefs section>div{grid-template-columns:1fr;gap:16px;padding:20px 0}.themes label{gap:4px}}
 .swatches{display:flex;gap:12px;margin-top:14px}
 .swatches input{appearance:none;background:var(--ink);width:26px;height:26px;border-radius:50%;margin:0;cursor:pointer}
 .swatches input:checked{outline:2px solid var(--text);outline-offset:3px}
@@ -170,6 +186,22 @@ details{margin-top:20px}summary{color:var(--purple);cursor:pointer}
 .badges svg{width:36px;height:36px;stroke-width:1.4;flex:none}
 .badges .won{color:var(--text)}
 .won svg{color:var(--mint)}
+.pagehead{flex-wrap:wrap}
+.directory{display:flex;gap:10px;margin-bottom:10px}
+.directory select{font:inherit;color:var(--text);background:var(--bg);border-radius:9px;padding:6px 12px;border:1px solid var(--line)}
+.directory input[type=search]{margin:0;min-width:0}
+.launch{margin:4px 0 0 50px;font-size:13px;gap:3px}
+.launch svg{width:14px;height:14px}
+.trend{margin:10px 0}
+.trend b,.ranking button span{color:var(--purple)}
+.ranking button{width:100%;border:none;border-radius:0;border-top:1px solid var(--line);display:grid;grid-template-columns:26px 1fr 1fr 1fr 20px;text-align:left;padding:12px 4px}
+.ranking button:first-of-type{margin-top:18px}
+.ranking button strong{text-align:right;font-size:16px}
+.ranking button svg{color:var(--soft)}
+dialog .compare{display:flex;justify-content:space-between}
+dialog .compare>span:nth-child(2){display:none}
+dialog .compare .who{max-width:65%}
+@media(max-width:710px){.launch{margin-left:0}}
 @media(max-width:1100px){
 .wrap{width:93%}
 nav{gap:12px}
