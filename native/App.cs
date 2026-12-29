@@ -11,7 +11,7 @@ using Microsoft.Web.WebView2.WinForms;
 
 [assembly: AssemblyTitle("TokenTally")]
 [assembly: AssemblyProduct("TokenTally")]
-[assembly: AssemblyVersion("4.2.1.0")]
+[assembly: AssemblyVersion("4.3.0.0")]
 
 static class App
 {

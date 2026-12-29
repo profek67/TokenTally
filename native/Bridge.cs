@@ -22,6 +22,8 @@ sealed class Bridge
     }
 
     readonly Profiles profiles;
+    readonly ModelUsage models = new ModelUsage();
+    bool readingModels;
     readonly JavaScriptSerializer json = new JavaScriptSerializer {MaxJsonLength=32*1024*1024};
     readonly CoreWebView2 web;
     CancellationTokenSource active;
@@ -94,6 +96,19 @@ sealed class Bridge
         catch (Exception) { return; }
         if (c == null || c.request < 1) return;
         int request = c.request;
+        if(c.action=="models") {
+            if(readingModels) { Reply(new {request,error="Already reading local model usage."}); return; }
+            readingModels=true;
+            try {
+                var home=Environment.GetEnvironmentVariable("CODEX_HOME");
+                if(String.IsNullOrEmpty(home) || !Path.IsPathRooted(home))
+                    home=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),".codex");
+                var buckets=await Task.Run(()=>models.Read(home));
+                Reply(new {request,result=buckets});
+            } catch(Exception) { Reply(new {request,error="Unable to read local Codex usage."}); }
+            finally { readingModels=false; }
+            return;
+        }
         if(c.action=="workspace") {
             int index;
             if(selection!=null && request==pending && Int32.TryParse(c.id,out index)) selection.TrySetResult(index);

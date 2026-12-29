@@ -20,6 +20,12 @@ try {
     window.chrome.webview={
       addEventListener(t,fn){listener=fn},
       postMessage({action,request,id}){
+        if(action==='models')return setTimeout(()=>listener({data:{request,result:[
+          {date:'2026-11-28',model:'gpt-6.3-astra',input:12000000,cached:10000000,output:500000},
+          {date:'2026-11-21',model:'gpt-6.2-sol',input:10000000,cached:3000000,output:800000},
+          {date:'2026-11-15',model:'gpt-6-luna',input:600000,cached:300000,output:100000},
+          {date:'2026-11-19',model:'unknown',input:3000,cached:0,output:1000}
+        ]}}),20)
         if(action==='theme'){window.frameTheme=arguments[0].theme;return}
         if(action==='tray'){
           window.trayTotal=arguments[0].total
@@ -93,6 +99,16 @@ try {
   await page.click('#filter')
   await page.click('dialog [data-filter="-1"]')
   await page.click('nav [data-page="Analytics"]')
+  await page.waitForSelector('#models tbody tr')
+  await page.setViewportSize({width:762,height:525})
+  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth))
+  await page.setViewportSize({width:1184,height:780})
+  assert.match(await page.innerText('#models'),/GPT-6.3 Astra/)
+  assert.match(await page.innerText('#models'),/\$40\.00/)
+  assert.equal(await page.innerText('#localCost'),'$62.38')
+  await page.locator('.bar').last().click()
+  assert.match(await page.innerText('dialog'),/GPT-6.3 Astra/)
+  await page.click('#close')
   await page.click('[data-unit="Week"]')
   assert.equal(await page.locator('.bar').count(),5)
   await page.click('[data-unit="Day"]')
@@ -112,6 +128,7 @@ try {
   const pdf=await page.pdf({format:'A4',printBackground:true})
   assert.equal(pdf.subarray(0,4).toString(),'%PDF')
   await page.click('nav [data-page="Records"]')
+  assert.equal(await page.locator('.cells').count(),0)
   assert.equal(await page.locator('.ranking button').count(),5)
   await page.locator('.ranking button').first().click()
   assert.match(await page.innerText('dialog'),/reported tokens/)
@@ -124,7 +141,17 @@ try {
   await page.waitForFunction(()=>window.png==='iVBORw0K')
   await page.click('nav [data-page="Profiles"]')
   await page.screenshot({path:'build/profiles.png',fullPage:true})
-  await page.selectOption('#order','name')
+  await page.click('[data-order=issues]')
+  assert.equal(await page.getAttribute('[data-order=issues]','aria-pressed'),'true')
+  await page.click('[data-order=usage]')
+  assert.match(await page.locator('tbody bdi').first().innerText(),/sam/)
+  await page.focus('[data-order=name]')
+  await page.keyboard.press('Space')
+  assert.match(await page.locator('tbody bdi').first().innerText(),/alex/)
+  assert.equal(await page.locator('#order [aria-pressed=true]').count(),1)
+  await page.setViewportSize({width:762,height:525})
+  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth))
+  await page.setViewportSize({width:1184,height:780})
   await page.fill('#search','jane')
   assert.equal(await page.locator('#results tbody tr').count(),1)
   await page.click('#results [data-open]')
@@ -137,7 +164,7 @@ try {
   await page.click('#cancel')
   await page.evaluate(()=>delete window.desktopError)
   await page.fill('#search','')
-  await page.selectOption('#order','default')
+  await page.click('[data-order=default]')
   await page.click('#sessions')
   await page.click('[data-session="1"]')
   assert.equal(await page.evaluate(()=>window.activated),undefined)

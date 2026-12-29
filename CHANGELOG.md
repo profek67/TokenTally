@@ -1,5 +1,11 @@
 # Changelog
 
+## 4.3.0
+
+- View local model usage, Standard API cost estimates and credit estimates using OpenAI rates.
+- Compare ranked days, streaks and milestone progress in Records. Find the activity calendar in Analytics.
+- Sort profiles in one click and scroll with a slim themed scrollbar.
+
 ## 4.2.1
 
 - Keep the navigation bar visible when switching tabs and scrolling through long pages.

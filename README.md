@@ -27,7 +27,7 @@ Open **Settings** from the top bar or press **Ctrl+,**. Themes apply immediately
 
 | Goal | Control | Effect |
 |---|---|---|
-| Inspect one account | **All profiles** or click a row | Filters Overview, Analytics, Records and Wrapped. Your CLI sign-in stays unchanged. |
+| Inspect one account | **All profiles** or click a row | Filters Overview, Analytics, Records and Wrapped. The local model report always covers the default Codex folder. |
 | Change the active workspace | **Switch Codex** on Overview or Profiles, or **Ctrl+Shift+S** from any tab | Shows the choices offered by your CLI. Confirm before switching. Restart existing Codex sessions to pick up changes. |
 | Work under a different linked account | **Open Codex** under a linked profile on Overview or Profiles | Confirm to open that profile in its own desktop window. Check the displayed account before working. |
 | Rename, recolor or remove a profile | **…** on the row | Removing This PC leaves Codex signed in. Removing an added profile signs out its separate connection. |
@@ -44,12 +44,21 @@ TokenTally reads [account/usage/read](https://learn.chatgpt.com/docs/app-server#
 
 - **Overview** adds the latest lifetime reading once per distinct user and workspace. It keeps saved readings clearly labeled when offline and excludes unavailable profiles without readings. IDs are preferred. If unavailable, matching falls back to email, plan type and workspace name.
 - **Analytics** groups saved daily readings by day, Monday-based week or month. Mint bars have full profile coverage. Purple bars are partial. A gap means no report. A refresh replaces each date and keeps older observations. Missing dates never count as zero. History starts with whatever the service returns.
-- **Forecast and cost** use reported days including partial ones. The 30-day projection needs three reported days. Enter your own blended dollars per million tokens in Settings to model a cost. The model and input/output mix are unknown. Estimates are independent of subscription billing.
-- **Records** shows the peak day, active days, longest observed streak and token milestones. Unknown dates break streaks. The calendar covers the last 52 weeks ending on the latest reading.
+- **Forecast** uses at least three reported days, including partial ones. The optional custom estimate uses your own blended rate for profile totals.
+- **Models & cost** reads local request metadata separately when you open Analytics. It uses the selected range ending on the latest local event. The profile filter does not apply. Missing, inaccessible and incomplete requests, other devices and separate Codex homes are excluded. These counts never get added to the lifetime counter. Click **Refresh models** to rescan.
+- **Records** shows the peak day, active days, longest observed streak and token milestones. Unknown dates break streaks. The activity calendar lives in Analytics and covers 52 weeks through the latest reading.
 - **Alerts** use the combined reported total for the UTC day or month. They depend on refresh timing, reporting delays and Windows notification settings. Settings also offers dark, light and system themes.
 - **Exports** include daily CSV, Print / PDF through the system print dialog, and a 1080 × 1350 PNG under Wrapped. Printouts can include account labels. Hide details first if sharing.
 
 ![TokenTally Wrapped with sample data](docs/wrapped.png)
+
+## How model costs work
+
+TokenTally uses [OpenAI Standard API prices](https://developers.openai.com/api/docs/pricing) and the [ChatGPT Plus, Pro and Business rate card](https://help.openai.com/en/articles/12642688-chatgpt-rate-card-for-plus-pro-and-business) checked December 30, 2026. The rates ship with the app for offline calculations. The app subtracts cached tokens from total input and prices uncached input, cached input and output separately. For supported models, requests above 272,000 input tokens use long-context API rates. Unpriced models are excluded and marked with a dash.
+
+These are estimates using current listed rates, independent of historical prices, tools, speed, regional charges and included plan allowances. Only your billing records can show actual charges.
+
+![Models and cost with sample data](docs/models.png)
 
 ## Updates
 

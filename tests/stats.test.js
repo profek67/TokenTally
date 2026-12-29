@@ -1,3 +1,4 @@
+import {modelReport} from '../src/pricing.js'
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {totals,summary,groupDays,csv,trend} from '../src/stats.js'
@@ -42,4 +43,15 @@ test('weekly, monthly, gaps, streaks, and reported-only averages',()=>{
   assert.equal(s.active,2)
   assert.equal(s.peak.tokens,6)
   assert.match(csv(days,1),/2026-12-01,,0,1/)
+})
+
+
+test('OpenAI Standard rates split cached input, long requests and unsupported models',()=>{
+  const row={date:'2026-12-01',model:'gpt-6.3-astra',input:200000,cached:100000,output:10000}
+  const result=modelReport([row,{...row,longContext:true,input:300000},{...row,model:'no-price'},{...row,date:'2026-11-30'},{...row,cached:200001}],'2026-12-01','2026-12-02')
+  assert.equal(result.total,730000)
+  assert.equal(result.priced,520000)
+  assert.ok(Math.abs(result.dollars-5.12)<1e-8)
+  assert.equal(result.credits,82)
+  assert.equal(result.items.length,3)
 })

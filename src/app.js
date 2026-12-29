@@ -1,5 +1,6 @@
 import {createElement, UserRound,BriefcaseBusiness,LayoutDashboard,ChartNoAxesCombined,UsersRound,Trophy,Sparkles,Settings2,Eye,EyeOff,Plus,RefreshCw,Copy,Info,Ellipsis,ChevronDown,Check,X,Monitor,ArrowLeftRight,Download,Printer,Flame,CalendarDays,Mountain,Coins,Target,Trash2,TrendingUp,ArrowUpRight,Palette,Sun,Moon,Clock3,TriangleAlert,Layers,Medal} from 'lucide'
 import {totals,summary,groupDays,csv,trend} from './stats.js'
+import {modelReport} from './pricing.js'
 import {wrapped} from './wrapped.js'
 
 const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)]
@@ -80,6 +81,14 @@ function send(action,id){
   if(!['savePng','saveCsv','print','launchCli','launchDesktop'].includes(action)&&page!=='Wrapped')render()
 }
 host?.addEventListener('message',({data})=>{
+  if(modelRequest&&data.request===modelRequest){
+    modelRequest=0
+    modelError=!!data.error||!Array.isArray(data.result)
+    localUsage=modelError?[]:data.result
+    scannedAt=Date.now()
+    showModels()
+    return
+  }
   if(!pending||pending.request!==data.request)return
   const {action,dismissed,cancelRequested}=pending
   if(action==='add'&&data.workspaces){
@@ -172,7 +181,7 @@ function settings(view){
     <div class="themes" role="radiogroup" aria-label="Appearance">${['dark','light','system'].map((v,i)=>`<label><input type="radio" name="theme" value="${v}" ${(prefs.theme||'dark')===v?'checked':''}>${icon(['Moon','Sun','Monitor'][i])}${v}</label>`).join('')}</div></div>
     <div><div><h2>Usage alerts</h2><p>Get notified once per UTC day or month across all profiles. Keep TokenTally open or minimized.</p></div>
     <div class="fields">${['daily','monthly'].map(k=>`<label>${k==='daily'?'Daily':'Monthly'} tokens<input type="number" min="1" max="9007199254740991" name="${k}" value="${prefs[k]||''}" placeholder="Off"><small id="${k}Hint"></small></label>`).join('')}</div></div>
-    <div><div><h2>Cost estimate</h2><p>Set a blended API rate for Analytics. This estimate is separate from your subscription.</p></div>
+    <div><div><h2>Custom estimate</h2><p>Optional blended rate for profile totals. Models & cost uses OpenAI rates independently.</p></div>
     <label>USD per million tokens<input type="number" min="0.000001" max="1000000" step="any" name="rate" value="${prefs.rate||''}" placeholder="Off"><small id="rateHint"></small></label></div>
   </section><p>Changes save automatically. Clear a value to turn it off.</p></form>`
   const form=$('#prefs')
@@ -255,7 +264,7 @@ function chart(t,detailed){
   const bar=d=>{
     const gap=d.tokens==null,partial=d.missing||d.profiles<t.counted
     const description=[date(d.date),d.end&&d.date!==d.end?'– '+date(d.end):'',gap?' · No data':' · '+num(d.tokens)+' tokens · '+(d.end?partial?'Partial':'All profiles':d.profiles+'/'+t.counted+' profiles')].join('')
-return `<button aria-label="${description}" class="bar ${gap?'gap':partial?'partial':'full'}" data-tip data-start="${d.date}" data-end="${d.end||d.date}"><span style="height:${100*d.tokens/peak}%;min-height:${gap||d.tokens?3:0}px"></span></button>`
+    return `<button aria-label="${description}" class="bar ${gap?'gap':partial?'partial':'full'}" data-tip data-start="${d.date}" data-end="${d.end||d.date}"><span style="height:${100*d.tokens/peak}%;min-height:${gap||d.tokens?3:0}px"></span></button>`
   }
   const partial=plotted.some(d=>d.tokens!=null&&(d.profiles<t.counted||d.missing))
   return `<div class="chart"><div class="yaxis"><span>${short(peak)}</span><span>${short(Math.round(peak/2))}</span><span>0</span></div>
@@ -292,12 +301,52 @@ function overview(t,s,list){
     <div class="figure"><strong id="total" style="--size:${Math.min(14,146/value.length)}cqw">${value}</strong>${t.counted?tool('copy','Copy','Copy total'):''}</div>
     <p class="scope">${t.counted} profile${t.counted===1?'':'s'} counted${t.missing?' · '+t.missing+' unavailable':''}${t.stale?' · '+t.stale+' saved':''}</p>
     <div class="minis"><div>${short(s.reported?s.sum:null)}<small>Reported tokens</small></div><div>${s.reported?s.active+' / '+s.reported:'—'}<small>Active days</small></div><div>${short(s.avg)}<small>Daily average</small></div></div>
-    <span class="sync ${pending?'working':fault||t.missing||t.stale?'warn':''}">${icon(pending?'RefreshCw':fault||t.missing||t.stale?'TriangleAlert':'Check')}${state}</span>
+    <div class="line"><span class="sync ${pending?'working':fault||t.missing||t.stale?'warn':''}">${icon(pending?'RefreshCw':fault||t.missing||t.stale?'TriangleAlert':'Check')}${state}</span><button id="modelLink" class="plain link">Models & cost ${icon('ArrowUpRight')}</button></div>
   </div>
   ${t.counted?`<div class="graph"><div class="line"><h2>Daily activity</h2>${ranges()}</div>${chart(t,false)}${change(list)}</div>`:`<div class="art">${$('#stack').innerHTML}</div>`}
   </section>
-  <div class="line sub"><h2>${filter?'Selected profile':'Profiles'}</h2><button class="plain link" data-page="Profiles">Manage profiles ${icon('ArrowUpRight')}</button></div>
-  ${list.length?table(list,t.total):'<p>Choose Add profile to connect your first account.</p>'}`
+  <section class="accounts"><div class="line sub"><h2>${filter?'Selected profile':'Profiles'}</h2><button class="plain link" data-page="Profiles">Manage profiles ${icon('ArrowUpRight')}</button></div>
+  ${list.length?table(list,t.total):'<p>Choose Add profile to connect your first account.</p>'}</section>`
+}
+let localUsage=null,modelRequest=0,modelError=false,scannedAt=0
+function scanModels(){
+  if(!host||modelRequest)return
+  modelRequest=++counter
+  modelError=false
+  host.postMessage({action:'models',request:modelRequest})
+  showModels()
+}
+const names=id=>esc(id.replace(/^gpt-/,'GPT-').replace(/-(astra|sol|luna|terra|codex)\b/,(_,m)=>' '+m[0].toUpperCase()+m.slice(1)))
+function showModels(){
+  const box=$('#models')
+  if(!box)return
+  const last=localUsage?.reduce((end,row)=>row.date>end?row.date:end,'')
+  const start=last&&range?new Date(Date.parse(last)-(range-1)*86400000).toISOString().slice(0,10):''
+  const report=modelReport(localUsage||[],start,last)
+  const {items,total,dollars,credits,priced,credited}=report
+  const title=`<div class="line"><h2>Models & cost</h2><button id="rescan" ${modelRequest?'disabled':''}>${icon('RefreshCw')}${modelRequest?'Reading…':'Refresh models'}</button></div>
+    <p>This PC · Default Codex folder · Independent of profile filter${last?' · '+(start?date(start,true)+' – '+date(last,true):'Through '+date(last,true)):''}</p>`
+  const coverage=n=>n===total?'All recorded tokens':num(total-n)+' tokens excluded'
+  const dollarsText=n=>n>0&&n<.01?'&lt;$0.01':n.toLocaleString('en-US',{style:'currency',currency:'USD'})
+  const decimal=n=>n.toLocaleString('en-US',{maximumFractionDigits:3})
+  const count=new Set(items.map(m=>m.id.split(' · ')[0])).size
+  $('#localCost').innerHTML=priced?dollarsText(dollars):modelRequest?'…':'—'
+  box.innerHTML=title+(modelError?'<p class="warn">Couldn’t read local usage. Refresh models to try again.</p>':!total?`<p role="status">${modelRequest?'Reading local token counts…':'No local model readings for this period.'}</p>`:`
+    <div class="modelTotals">
+      ${metric('Layers','Local tokens',short(total),count+(count===1?' model detected':' models detected'))}
+      ${metric('Coins','API equivalent',priced?dollarsText(dollars):'—',coverage(priced))}
+      ${metric('Sparkles','Standard credits',credited?decimal(credits):'—',coverage(credited))}
+    </div>
+    <div class="mix" aria-hidden="true">${items.map((m,i)=>`<span style="width:${m.total*100/total}%;background:${colors[i%colors.length]}"></span>`).join('')}</div>
+    <table><thead><tr><th>Model</th><th>Uncached input</th><th>Cached input</th><th>Output</th><th>Est. USD</th></tr></thead><tbody>
+    ${items.map((m,i)=>`<tr><td><i style="background:${colors[i%colors.length]}"></i>${names(m.id)}</td>${[m.input,m.cached,m.output].map(n=>`<td title="${num(n)}">${short(n)}</td>`).join('')}<td>${m.api?dollarsText(m.cost):'—'}</td></tr>`).join('')}</tbody></table>
+    <p>Estimates use recorded requests at Standard speed. Subscription allowances, tools and speed adjustments affect actual charges. A dash means no verified rate.</p>
+    <details><summary>OpenAI rates & calculation</summary>
+    <p>Standard rates per million tokens, checked Dec 30, 2026. Multiply uncached input, cached input and output by their respective prices, then add the results. Long rates apply above 272,000 input tokens where published.</p>
+    ${items.map(m=>`<div class="rateLine"><b>${names(m.id)}</b><small>USD · ${m.api?m.api.map(n=>'$'+n).join(' / '):'Unavailable'}</small><small>Credits · ${m.credit?m.credit.join(' / '):'Unavailable'}</small></div>`).join('')}
+    <small>OpenAI API pricing · developers.openai.com/api/docs/pricing</small><small>ChatGPT Plus, Pro and Business · help.openai.com/en/articles/12642688</small>
+    </details>`)
+  draw()
 }
 function analytics(t,s){
   const price=prefs.rate&&s.reported?(s.sum/1e6*prefs.rate).toLocaleString('en-US',{style:'currency',currency:'USD',maximumFractionDigits:2}):'—'
@@ -305,9 +354,10 @@ function analytics(t,s){
   <div class="metrics">${metric('Layers','Tokens',short(s.reported?s.sum:null),s.reported+' reported days')}
     ${metric('CalendarDays','Daily average',short(s.avg),'Per reported day')}
     ${metric('TrendingUp','30-day forecast',short(s.reported>=3?s.avg*30:null),s.reported>=3?'Daily average × 30':'Needs 3 reported days')}
-    ${metric('Coins','Est. API cost',price,`<button class="plain link" id="rate">${prefs.rate?'$'+prefs.rate+' per 1M':'Set a rate'}</button>`)}</div>
+    <div class="metric"><span>${icon('Coins')}API equivalent · PC</span><strong id="localCost">—</strong><small><button class="plain link" id="modelLink">Models & cost ${icon('ArrowUpRight')}</button></small></div></div>
     <div class="line"><small>${span(t.days)}</small>${options(['Day','Week','Month'],unit,'unit')}</div>${chart(t,true)}${change(current())}
-    <small>Estimates use available readings, including partial days. Missing days are excluded. Actual charges depend on model and usage.</small></section>
+    <div class="line"><small>Forecast includes partial days and skips missing days.</small><button class="plain link" id="rate">${prefs.rate?'Custom estimate · '+price:'Set a custom rate'}</button></div></section>
+    <section id="models"></section>
     ${heatmap(t)}
     <section><h2>Profile comparison</h2><small>Reported tokens in this period</small>${comparison(t)}</section>`
 }
@@ -320,17 +370,21 @@ function comparison(t){
 function breakdown(start,end=start){
   const days=totals(current(),0).days.filter(d=>d.date>=start&&d.date<=end)
   const s=summary(days)
-  modal(start===end?date(start,true):span(days),s.reported?`<h3>${num(s.sum)} reported tokens</h3><p>${s.reported} of ${days.length} days reported. A dash means no reading.</p>${comparison({days})}`:'<p>No profiles reported usage for this date.</p>')
+  const models=page==='Analytics'?modelReport(localUsage||[],start,end).items:[]
+  const local=models.length?`<h3>Models on this PC</h3><small>Default Codex folder · All local logins</small>${models.map(m=>`<div class="rateLine"><b>${names(m.id)}</b>${num(m.total)} tokens</div>`).join('')}`:''
+  modal(start===end?date(start,true):span(days),(s.reported?`<h3>${num(s.sum)} reported tokens</h3><p>${s.reported} of ${days.length} days reported. A dash means no reading.</p>${comparison({days})}`:'<p>No profiles reported usage for this date.</p>')+local)
 }
 function records(t,s){
   const top=t.days.filter(d=>d.tokens>0).sort((a,b)=>b.tokens-a.tokens).slice(0,5)
   const target=[1000,1e4,1e5,1e6,1e7,1e8,1e9,1e10,1e11,1e12,1e13].find(n=>BigInt(n)>t.total)
-  const goals=[['Layers','First million',t.total>=1000000n,'1M lifetime tokens'],['Flame','On a roll',s.streak>=7,'7 consecutive active days'],['CalendarDays','Regular',s.active>=30,'30 active days'],['Mountain','Big day',s.peak?.tokens>=1e7,'10M tokens in a day'],['Medal','Nine digits',t.total>=100000000n,'100M lifetime tokens'],['Trophy','Billion club',t.total>=1000000000n,'1B lifetime tokens']]
-  return `<section><div class="line"><h2>Personal bests</h2><small>${span(t.days)}</small></div>
-  <div class="metrics">${metric('Mountain','Peak day',short(s.peak?.tokens),date(s.peak?.date,true))}${metric('Flame','Longest streak',s.streak+' days','Consecutive activity')}${metric('CalendarDays','Active days',s.active,'Across saved history')}${metric('Trophy','Next milestone',target?short(target):'Complete',target?short(BigInt(target)-t.total)+' to go':'All goals reached')}</div>
-  ${target?`<progress value="${t.total}" max="${target}" aria-label="Lifetime milestone"></progress>`:''}</section>
-  ${top.length?`<section class="ranking"><div class="line"><h2>Top days</h2><small>Choose a day to see each profile</small></div>${top.map((d,i)=>`<button data-start="${d.date}"><span>${i+1}</span>${date(d.date,true)}<small>${d.profiles}/${t.counted} profiles</small><strong>${num(d.tokens)}</strong>${icon('ArrowUpRight')}</button>`).join('')}</section>`:''}
-  ${heatmap(t)}<section><div class="line"><h2>Achievements</h2><small>${goals.filter(g=>g[2]).length} of ${goals.length} earned</small></div><div class="badges">${goals.map(([i,title,won,description])=>`<div class="${won?'won':''}">${icon(i)}<div><b>${title}</b><small>${description} · ${won?'Earned':'Locked'}</small></div></div>`).join('')}</div></section>`
+  const recent=t.days.findLastIndex(d=>!d.tokens)
+  const run=t.days.length-recent-1
+  const goals=[['Layers','First million',t.total>=1000000n,'1M lifetime tokens'],['Flame','On a roll',s.streak>=7,'7 consecutive active days'],['CalendarDays','Regular',s.active>=30,'30 active days'],['Mountain','Big day',s.peak?.tokens>=1e7,'10M tokens in a day'],['Medal','Nine digits',t.total>=100000000n,'100M lifetime tokens'],['Trophy','Billion club',t.total>=1000000000n,'1B lifetime tokens'],['Flame','Unbroken',s.streak>=30,'30 consecutive active days'],['TrendingUp','Peak performance',s.peak?.tokens>=1e8,'100M tokens in a day'],['Layers','Ten billion',t.total>=10000000000n,'10B lifetime tokens']]
+  return `<section class="bests"><div class="line"><h2>Personal bests</h2><small>${span(t.days)}</small></div>
+  <div class="metrics">${metric('Mountain','Peak day',short(s.peak?.tokens),date(s.peak?.date,true))}${metric('Flame','Longest streak',s.streak+' days','Current streak · '+run+' days')}${metric('CalendarDays','Active days',s.active,'Across saved history')}${metric('Trophy','Next milestone',target?short(target):'Complete',target?short(BigInt(target)-t.total)+' to go':'All goals reached')}</div>
+  ${target&&t.counted?`<div class="milestone"><div class="line"><b>${num(t.total)} lifetime tokens</b><span>${(Number(t.total*1000n/BigInt(target))/10).toFixed(1)}% of ${short(target)}</span></div><progress value="${t.total}" max="${target}" aria-label="Lifetime milestone"></progress></div>`:''}</section>
+  ${top.length?`<section class="ranking"><div class="line"><h2>Top days</h2><small>Choose a day to see each profile</small></div>${top.map((d,i)=>`<button data-start="${d.date}"><span>${i+1}</span>${date(d.date,true)}<i><b style="width:${100*d.tokens/top[0].tokens}%"></b></i><small>${d.profiles}/${t.counted} profiles</small><strong>${num(d.tokens)}</strong>${icon('ArrowUpRight')}</button>`).join('')}</section>`:''}
+  <section class="achievements"><div class="line"><h2>Achievements</h2><small>${goals.filter(g=>g[2]).length} of ${goals.length} earned</small></div><div class="badges">${goals.map(([i,title,won,description])=>`<div class="${won?'won':''}">${icon(i)}<div><b>${title}</b><small>${description} · ${won?'Earned':'Locked'}</small></div></div>`).join('')}</div></section>`
 }
 
 function profileResults(){
@@ -367,18 +421,27 @@ function render(){
   if(page==='Settings')settings(view)
   else if(page==='Wrapped')view.append(wrapped({total:t.total,peak:s.peak?.tokens??null,active:s.reported?s.active:null,streak:s.reported?s.streak:null,counted:t.counted,range:span(t.days),save:base64=>send('savePng',base64)}))
   else if(page==='Overview')view.innerHTML=overview(t,s,list)
-  else if(page==='Analytics')view.innerHTML=analytics(t,s)
+  else if(page==='Analytics'){
+    view.innerHTML=analytics(t,s)
+    if(!modelRequest&&Date.now()-scannedAt>600000&&host)scanModels()
+    else showModels()
+  }
   else if(page==='Records')view.innerHTML=records(t,s)
   else {
     view.innerHTML=`<section class="profilePage"><div class="line"><h2>${all.counted} counted · ${all.counted?num(all.total):'—'} tokens</h2>${button('refresh','RefreshCw','Refresh')}</div>
     <p>Choose a profile to filter usage. Open Codex opens that account in its own desktop window.</p>
-    ${rows.length?`<div class="directory"><input id="search" type="search" value="${esc(query)}" aria-label="Search profiles" placeholder="Search profiles"><select id="order" aria-label="Sort profiles"><option value="default">Default order</option><option value="usage">Most tokens</option><option value="name">Name A–Z</option><option value="issues">Errors first</option></select></div><div id="results">${profileResults()}</div>`:'<p>No profiles connected.</p>'}
+    ${rows.length?`<div class="directory"><input id="search" type="search" value="${esc(query)}" aria-label="Search profiles" placeholder="Search profiles"><div class="segments" id="order" role="group" aria-label="Sort profiles">${Object.entries({default:'Default',usage:'Most tokens',name:'Name A–Z',issues:'Errors first'}).map(([value,text])=>`<button data-order="${value}" aria-pressed="${value===order}">${text}</button>`).join('')}</div></div><div id="results">${profileResults()}</div>`:'<p>No profiles connected.</p>'}
     ${rows.some(p=>p.id==='pc')?'':button('local','Monitor','Include this PC')}</section>`
     if(rows.length){
-      $('#order').value=order
-      $('#search').oninput=$('#order').onchange=()=>{
+      $('#order').onclick=e=>{
+        const sort=e.target.closest('[data-order]')
+        if(!sort)return
+        order=sort.dataset.order
+        for(const option of document.querySelectorAll('[data-order]'))option.setAttribute('aria-pressed',option===sort)
+        $('#search').oninput()
+      }
+      $('#search').oninput=()=>{
         query=$('#search').value
-        order=$('#order').value
         $('#results').innerHTML=profileResults()
         draw()
       }
@@ -422,6 +485,8 @@ document.addEventListener('click',e=>{
   const b=e.target.closest('button')
   if(!b||b.disabled||b.id==='close')return
   const d=b.dataset,id=b.id
+  if(id==='rescan')return scanModels()
+  if(id==='modelLink'){if(page!=='Analytics')go('Analytics');$('#models').scrollIntoView();return}
   if(d.start)return breakdown(d.start,d.end)
   if(d.page)return go(d.page)
   if(d.range){range=Number(d.range);return render()}
