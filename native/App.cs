@@ -5,12 +5,13 @@ using System.Linq;
 using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Windows.Forms;
+using System.Web.Script.Serialization;
 using Microsoft.Web.WebView2.Core;
 using Microsoft.Web.WebView2.WinForms;
 
 [assembly: AssemblyTitle("TokenTally")]
 [assembly: AssemblyProduct("TokenTally")]
-[assembly: AssemblyVersion("3.0.6.0")]
+[assembly: AssemblyVersion("4.0.0.0")]
 
 static class App
 {
@@ -44,7 +45,7 @@ static class App
             using (var gate = File.Open(Path.Combine(Root, "running.lock"), FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None))
                 Run();
         } catch (IOException) {
-            MessageBox.Show("TokenTally is already open or its data folder is unavailable.", "TokenTally");
+            MessageBox.Show("TokenTally is already open or its data folder is unavailable. Check the Windows notification area to restore it.", "TokenTally");
         }
     }
 
@@ -71,7 +72,90 @@ static class App
         if (DwmSetWindowAttribute(window.Handle, 20, ref darkTitle, sizeof(int)) != 0)
             DwmSetWindowAttribute(window.Handle, 19, ref darkTitle, sizeof(int));
         window.Shown += Start;
+#if SMOKE
         Application.Run(window);
+#else
+        RunWithTray(window);
+#endif
+    }
+
+    static NotifyIcon tray;
+    static void RunWithTray(Form window)
+    {
+        using (var icon = new NotifyIcon())
+        using (var menu = new ContextMenuStrip())
+        using (var timer = new Timer { Interval = 6 * 60 * 60 * 1000 }) {
+            tray = icon;
+            icon.Icon = window.Icon;
+            icon.Text = "TokenTally";
+            icon.ContextMenuStrip = menu;
+            var previous = FormWindowState.Normal;
+            EventHandler restore = (s,e) => {
+                window.Show();
+                window.WindowState = previous;
+                window.Activate();
+            };
+            menu.Items.Add("Show TokenTally", null, restore);
+            icon.MouseClick += (s,e) => { if (e.Button == MouseButtons.Left) restore(s,e); };
+            window.Resize += (s,e) => {
+                if (window.WindowState == FormWindowState.Minimized) window.Hide();
+                else previous = window.WindowState;
+            };
+            Updater pending = null;
+            bool normalExit = false;
+            var check = menu.Items.Add("Check for updates");
+            EventHandler checkNow = async (sender,e) => {
+                if (!check.Enabled) return;
+                check.Enabled = false;
+                check.Text = "Checking for updates…";
+                try {
+                    pending = await Updater.Check(Bundle.GetName().Version);
+                    if (window.IsDisposed) return;
+                    check.Text = pending == null ? "Up to date · Check again" : "Update ready · Quit to install";
+                } catch (Exception) {
+                    if (!window.IsDisposed) check.Text = "Update check failed · Retry";
+                }
+                if (!window.IsDisposed) check.Enabled = pending == null;
+            };
+            check.Click += checkNow;
+            timer.Tick += checkNow;
+            window.Shown += checkNow;
+            window.FormClosed += (s,e) => normalExit = e.CloseReason == CloseReason.UserClosing;
+            menu.Items.Add("Quit", null, (s,e) => window.Close());
+            icon.Visible = true;
+            timer.Start();
+            Application.Run(window);
+            icon.Visible = false;
+            tray = null;
+            if (normalExit && pending != null) {
+                try { pending.Install(Application.ExecutablePath); }
+                catch (Exception) {
+                    MessageBox.Show("TokenTally could not install the update. Keep the EXE in a writable folder and try again, or download the latest release from GitHub.", "TokenTally");
+                }
+            }
+        }
+    }
+
+    sealed class TrayMessage
+    {
+        public string action { get; set; }
+        public string total { get; set; }
+        public string alert { get; set; }
+    }
+
+    static void UpdateTray(CoreWebView2 web, CoreWebView2WebMessageReceivedEventArgs e)
+    {
+        if (tray == null || e.Source != Home || web.Source != Home) return;
+        var json = e.WebMessageAsJson;
+        if (json.Length > 2048) return;
+        TrayMessage info;
+        try { info = new JavaScriptSerializer().Deserialize<TrayMessage>(json); }
+        catch (Exception) { return; }
+        if (info == null || info.action != "tray") return;
+        if (!String.IsNullOrEmpty(info.total) && info.total.Length <= 35)
+            tray.Text = "TokenTally · " + info.total + " tokens";
+        if (!String.IsNullOrWhiteSpace(info.alert) && info.alert.Length <= 240)
+            tray.ShowBalloonTip(8000, "TokenTally", info.alert, ToolTipIcon.Info);
     }
 
     static async void Start(object sender, EventArgs args)
@@ -110,6 +194,7 @@ static class App
                     : env.CreateWebResourceResponse(null, 403, "Offline", "");
             };
             var bridge = new Bridge(web, Root);
+            web.WebMessageReceived += (s,e) => UpdateTray(web,e);
             window.FormClosing += (s, e) => bridge.Close();
             web.Navigate(Home);
             view.Focus();

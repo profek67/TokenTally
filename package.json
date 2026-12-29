@@ -1,8 +1,8 @@
 {
   "name": "tokentally",
-  "version": "3.0.6",
+  "version": "4.0.0",
   "scripts": {
-    "test": "node --test tests/stats.test.js && node tests/browser.mjs",
+    "test": "node --test tests/stats.test.js && node tests/browser.mjs && node tests/wrapped.mjs",
     "build": "node build.mjs"
   },
   "type": "module",

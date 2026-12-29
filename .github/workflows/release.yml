@@ -39,6 +39,8 @@ jobs:
           ./build/ProfilesTest.exe
       - name: Compile Windows app
         run: ./native/build.ps1
+      - name: Verify updater safety and replacement
+        run: ./tests/UpdaterTest.ps1
       - name: Publish tested EXE
         env:
           GH_TOKEN: ${{ github.token }}

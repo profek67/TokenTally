@@ -26,8 +26,8 @@ try {
     }
     if ($Smoke) { $options += '/define:SMOKE', '/out:Smoke.exe' }
     else { $options += '/out:TokenTally.exe' }
-    $options += '/reference:System.Web.Extensions.dll,System.Security.dll'
-    & "$env:WINDIR/Microsoft.NET/Framework64/v4.0.30319/csc.exe" @options App.cs Bridge.cs Profiles.cs CodexClient.cs
+    $options += '/reference:System.Web.Extensions.dll,System.Security.dll,System.Net.Http.dll'
+    & "$env:WINDIR/Microsoft.NET/Framework64/v4.0.30319/csc.exe" @options App.cs Bridge.cs Profiles.cs CodexClient.cs Updater.cs
     if ($LASTEXITCODE) { throw 'Windows build failed.' }
     $file = if ($Smoke) { 'Smoke.exe' } else { 'TokenTally.exe' }
     $version = (Get-Content ../package.json -Raw | ConvertFrom-Json).version

@@ -15,7 +15,7 @@ class ProfileSnapshot
     public Daily[] dailyUsageBuckets = { new Daily { startDate = "2026-10-10", tokens = 4 } };
 }
 
-// Compiled instead of the real CLI client. No processes, browser, or account access.
+// Compiled instead of the real CLI client. No browser or account access.
 sealed class CodexClient : IDisposable
 {
     public static readonly Dictionary<string,ProfileSnapshot> Data = new Dictionary<string,ProfileSnapshot>();
@@ -33,6 +33,28 @@ sealed class CodexClient : IDisposable
     readonly string key;
     public CodexClient(string exe, string home) { key = home == null ? "pc" : Path.GetFileName(home); }
     public static bool FailUsage;
+    public static int Switches;
+    public static string LaunchHome,LaunchFolder;
+    public static void LaunchCli(string exe,string home,string folder)
+    {
+        LaunchHome=home;
+        LaunchFolder=folder;
+    }
+    public Task<CliSession[]> Sessions(bool add,CancellationToken ct) {
+        if(key!="pc") throw new Exception("Wrong Codex session");
+        return Task.FromResult(new[]{
+            new CliSession {session="private-login",user="private-user",label="Old",account="old",active=true,canAdd=true},
+            new CliSession {session="other-login",label="New",account="new"},
+            new CliSession {session="blocked-login",label="Blocked",account="blocked",disabled=true}
+        });
+    }
+    public Task<ProfileSnapshot> Activate(CliSession choice,CancellationToken ct) {
+        if(key!="pc" || choice.session!="other-login" || choice.account!="new")
+            throw new Exception("Wrong selection");
+        Switches++;
+        Data[key]=Next;
+        return Task.FromResult(Next);
+    }
     public Task<ProfileSnapshot> Login(CancellationToken ct)
     {
         Data.Add(key, Next);
@@ -57,17 +79,22 @@ class ProfilesTest
     class Row
     {
         public string id { get; set; }
+        public string key { get; set; }
+        public string label { get; set; }
+        public Daily[] days { get; set; }
         public string tokens { get; set; }
         public string error { get; set; }
         public long updated { get; set; }
         public bool duplicate { get; set; }
     }
     static string root;
-    static Row[] Run(string action, string id = null)
+    static Row[] Run(string action, string id = null, Profiles store=null)
     {
-        var data = new Profiles(root).Run(action,id,CancellationToken.None).GetAwaiter().GetResult();
+        var data = (store??new Profiles(root)).Run(action,id,CancellationToken.None).GetAwaiter().GetResult();
         var json = new JavaScriptSerializer();
-        return json.Deserialize<Row[]>(json.Serialize(data));
+        var response=json.Serialize(data);
+        Check(!response.Contains("private-login") && !response.Contains("private-user"),"no session IDs in bridge");
+        return json.Deserialize<Row[]>(response);
     }
     static ProfileSnapshot User(string name,long count,string workspace="Personal",string plan="plus",string workspaceId=null)
     {
@@ -169,10 +196,45 @@ class ProfilesTest
             Check(Sum(Run("add"))==1606,"distinct users in the same workspace");
             CodexClient.Other=User("pat",100,"Studio","team","studio");
             var store=new Profiles(root);
+            foreach(var invalid in new[]{"pc","..",Guid.NewGuid().ToString("N")}) {
+                try { store.Run("launchCli",invalid,CancellationToken.None,root).GetAwaiter().GetResult(); throw new Exception("Invalid launch accepted"); }
+                catch(UserError) {}
+            }
+            Check(CodexClient.LaunchHome==null,"no CLI launch on unrecognized IDs");
+            var launched=store.Run("launchCli",alice,CancellationToken.None,root).GetAwaiter().GetResult();
+            Check((bool)launched && CodexClient.LaunchHome==Path.Combine(root,"Profiles",alice) &&
+                CodexClient.LaunchFolder==root,"isolated Codex launch receives selected home and working folder");
             store.PickWorkspace=(names,ct)=>Task.FromResult(Array.IndexOf(names,"Studio"));
             store.Run("add",null,CancellationToken.None).GetAwaiter().GetResult();
             Check(Sum(Run("list"))==1706,"duplicate sign-in offers a different workspace");
             Console.WriteLine("PASS personal and work profiles, legacy ID migration, rename, workspace and user deduplication");
+            CodexClient.Data["pc"]=User("desktop",100);
+            var prior=Run("local").Single(x=>x.id=="pc");
+            var latest=User("desktop",110);
+            latest.dailyUsageBuckets=new[]{new Daily{startDate="2026-10-11",tokens=6}};
+            CodexClient.Data["pc"]=latest;
+            var second=Run("refresh").Single(x=>x.id=="pc");
+            Check(second.days.Length==2 && second.days[0].tokens==4 && second.tokens=="110","retain history without inflating lifetime total");
+            try { Run("sessionAdd",null,store); throw new Exception("Add login accepted without server support"); }
+            catch(UserError) {}
+            Run("sessions",null,store);
+            var choices=Run("sessionAdd",null,store);
+            Check(CodexClient.Switches==0,"listing never switches");
+            foreach(var invalid in new[]{"other-login",choices[0].id,choices[2].id}) {
+                try { Run("activate",invalid,store); throw new Exception("Invalid switch accepted"); }
+                catch(UserError) {}
+            }
+            CodexClient.Next=User("added",15);
+            var fresh=Run("activate",choices[1].id,store).Single(x=>x.id=="pc");
+            Check(fresh.key!=prior.key && fresh.days.Length==1 && fresh.tokens=="15","new PC identity has separate history");
+            try { Run("activate",choices[1].id,store); throw new Exception("Switch handle replayed"); }
+            catch(UserError) {}
+            Check(CodexClient.Switches==1,"only validated explicit switch reaches CLI");
+            CodexClient.Data["pc"]=User("desktop",119);
+            var back=Run("refresh").Single(x=>x.id=="pc");
+            Check(back.key==prior.key && back.days.Length==2 && back.tokens=="119","restore prior history after switch and restart");
+            Check(Sum(Run("list"))==1825,"inactive PC history excluded");
+            Console.WriteLine("PASS isolated daily history, opaque CLI choices, switch guards and restored PC history");
         } finally {
             File.Delete(marker);
             File.Delete(Path.Combine(root,"usage.bin"));

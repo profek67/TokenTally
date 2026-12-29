@@ -9,7 +9,7 @@ const font = base64(readFileSync('node_modules/@fontsource-variable/dm-sans/file
 const licenses = ['@fontsource-variable/dm-sans','lucide'].map(dep => dep+'\n'+read('node_modules/'+dep+'/LICENSE')).join('\n\n')
 const parts = {
   MARKSVG:mark, MARK64:base64(mark), STACKSVG:read('src/stack.svg'),
-  '/*CSS*/':read('src/style.css').replace('FONT64',font),
+  '/*CSS*/':(read('src/style.css')+'\n'+read('src/wrapped.css')).replace('FONT64',font),
   NOTICES:licenses.replaceAll('&','&amp;').replaceAll('<','&lt;'),
   '/*JS*/':(await bundle('app')).text.replace(/<\/script/gi,'<\\/script')
 }

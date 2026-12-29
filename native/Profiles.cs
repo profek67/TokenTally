@@ -9,11 +9,18 @@ using System.Threading;
 using System.Threading.Tasks;
 using System.Web.Script.Serialization;
 
+sealed class CliSession
+{
+    public string session,account,user,label;
+    public bool active,disabled,canAdd;
+}
+
 sealed class Profiles
 {
     const string Local = "pc";
     readonly string root, path;
-    readonly JavaScriptSerializer json = new JavaScriptSerializer();
+    readonly JavaScriptSerializer json = new JavaScriptSerializer { MaxJsonLength=32*1024*1024 };
+    readonly Dictionary<string,CliSession> sessions=new Dictionary<string,CliSession>();
     public Profiles(string root)
     {
         this.root = root;
@@ -22,9 +29,10 @@ sealed class Profiles
 
     sealed class Entry
     {
-        public string id, error;
+        public string id, error, key;
         public ProfileSnapshot data;
         public long updated;
+        public List<Entry> previous;
     }
 
     internal static string DesktopCli()
@@ -206,7 +214,7 @@ sealed class Profiles
             bool duplicate=used.Any(v=>Same(v,s));
             if(s!=null && !duplicate && s.lifetimeTokens.HasValue) used.Add(s);
             rows.Add(new {
-                item.id,item.error,item.updated,duplicate,
+                item.id,key=item.key??item.id,item.error,item.updated,duplicate,
                 email=s==null?null:s.email, workspace=s==null?null:
                     String.IsNullOrWhiteSpace(s.workspace) && Personal(s.plan)?"Personal":s.workspace,plan=s==null?null:s.plan,
                 tokens=s==null || !s.lifetimeTokens.HasValue?null:s.lifetimeTokens.Value.ToString(System.Globalization.CultureInfo.InvariantCulture),
@@ -216,16 +224,38 @@ sealed class Profiles
         return rows;
     }
 
+    static void SetIdentity(Entry entry,ProfileSnapshot profile)
+    {
+        if(Same(entry.data,profile)) return;
+        if(entry.id!=Local && entry.data!=null)
+            throw new UserError("The signed-in profile changed. Remove this entry and add the profile again.");
+        // The PC row follows the CLI. Only its current identity contributes to the total.
+        if(entry.previous==null) entry.previous=new List<Entry>();
+        if(entry.data!=null)
+            entry.previous.Add(new Entry {data=entry.data,updated=entry.updated,key=entry.key??entry.id});
+        var known=entry.previous.FirstOrDefault(e=>Same(e.data,profile));
+        if(known!=null) entry.previous.Remove(known);
+        entry.data=known==null?profile:known.data;
+        entry.updated=known==null?0:known.updated;
+        entry.key=known==null?Guid.NewGuid().ToString("N"):known.key;
+    }
+
     static async Task Update(Entry entry,CodexClient client,CancellationToken ct)
     {
         var s=await client.Read(ct);
-        if(entry.id!=Local && entry.data!=null && !Same(entry.data,s))
-            throw new UserError("The signed-in profile changed. Remove this entry and add the profile again.");
+        SetIdentity(entry,s);
         if(s.lifetimeTokens==null || s.lifetimeTokens<0) {
-            if(!Same(entry.data,s)) { entry.data=s; entry.updated=0; }
             entry.error="OpenAI hasn’t provided a lifetime count for this profile.";
             return;
         }
+        var days=new SortedDictionary<string,Daily>(StringComparer.Ordinal);
+        foreach(var day in (entry.data.dailyUsageBuckets??new Daily[0]).Concat(s.dailyUsageBuckets??new Daily[0])) {
+            DateTime date;
+            if(day!=null && day.tokens>=0 && DateTime.TryParseExact(day.startDate,"yyyy-MM-dd",
+                System.Globalization.CultureInfo.InvariantCulture,System.Globalization.DateTimeStyles.None,out date))
+                days[day.startDate]=day;
+        }
+        s.dailyUsageBuckets=days.Values.ToArray();
         entry.data=s;
         entry.updated=DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
         entry.error=null;
@@ -246,7 +276,7 @@ sealed class Profiles
 
     public Func<string[],CancellationToken,Task<int>> PickWorkspace { get; set; }
 
-    public async Task<object> Run(string action,string id,CancellationToken ct)
+    public async Task<object> Run(string action,string id,CancellationToken ct,string folder=null)
     {
         var entries=Load();
         if(action=="list") return View(entries);
@@ -254,7 +284,36 @@ sealed class Profiles
             detected=await Task.Run(()=>FindCli(),ct);
             ct.ThrowIfCancellationRequested();
         }
-        if(action=="refresh") {
+        if(action=="launchCli") {
+            if(id==Local || !entries.Any(e=>e.id==id && e.data!=null))
+                throw new UserError("Choose a connected profile added through TokenTally.");
+            ct.ThrowIfCancellationRequested();
+            CodexClient.LaunchCli(Executable(),Home(id),folder);
+            return true;
+        }
+        if(action=="sessions" || action=="sessionAdd") {
+            if(action=="sessionAdd" && !sessions.Values.Any(s=>s.canAdd))
+                throw new UserError("Codex does not offer multiple logins here. Use the available workspaces, or add a separate tracking profile.");
+            sessions.Clear();
+            using(var client=new CodexClient(Executable(),null)) {
+                var choices=await client.Sessions(action=="sessionAdd",ct);
+                foreach(var choice in choices) sessions.Add(Guid.NewGuid().ToString("N"),choice);
+                return sessions.Select(pair=>new {id=pair.Key,pair.Value.label,pair.Value.active,pair.Value.disabled,pair.Value.canAdd}).ToArray();
+            }
+        } else if(action=="activate") {
+            CliSession choice;
+            if(id==null || !sessions.TryGetValue(id,out choice) || choice.disabled || choice.active)
+                throw new UserError("Reload the saved Codex logins and choose an available account.");
+            sessions.Clear();
+            var pc=entries.SingleOrDefault(e=>e.id==Local);
+            if(pc==null) { pc=new Entry {id=Local}; entries.Insert(0,pc); }
+            using(var client=new CodexClient(Executable(),null)) {
+                var confirmed=await client.Activate(choice,ct);
+                SetIdentity(pc,confirmed);
+                try { await Update(pc,client,ct); }
+                catch(UserError ex) { pc.error=ex.Message; }
+            }
+        } else if(action=="refresh") {
             foreach(var entry in entries) await Refresh(entry,ct);
         } else if(action=="local") {
             if(entries.Any(e=>e.id==Local)) throw new UserError("This PC is already connected.");

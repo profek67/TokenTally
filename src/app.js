@@ -1,190 +1,363 @@
-import {createElement, CircleHelp, X, Plus, Info, Copy, Ellipsis, RefreshCw, Trash2, Eye, EyeOff, Monitor, Check, TriangleAlert, Clock3} from 'lucide'
-import {totals} from './stats.js'
+import {createElement, LayoutDashboard,ChartNoAxesCombined,UsersRound,Trophy,Sparkles,Settings2,Eye,EyeOff,Plus,RefreshCw,Copy,Info,Ellipsis,ChevronDown,Check,X,Monitor,ArrowLeftRight,Download,Printer,Flame,CalendarDays,Mountain,Coins,Target,Trash2,TrendingUp,ArrowUpRight,Palette,Clock3,TriangleAlert,Layers,Medal} from 'lucide'
+import {totals,summary,groupDays,csv} from './stats.js'
+import {wrapped} from './wrapped.js'
 
-const $=s=>document.querySelector(s)
-const icons={help:CircleHelp,close:X,plus:Plus,info:Info,copy:Copy,more:Ellipsis,refresh:RefreshCw,trash:Trash2,eye:Eye,hide:EyeOff,pc:Monitor,check:Check,warning:TriangleAlert,clock:Clock3}
-function drawIcons(){
-  for(const node of document.querySelectorAll('[data-i]')) {
-    const icon=createElement(icons[node.dataset.i])
-    icon.setAttribute('aria-hidden','true')
-    node.replaceWith(icon)
+const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)]
+const icons={LayoutDashboard,ChartNoAxesCombined,UsersRound,Trophy,Sparkles,Settings2,Eye,EyeOff,Plus,RefreshCw,Copy,Info,Ellipsis,ChevronDown,Check,X,Monitor,ArrowLeftRight,Download,Printer,Flame,CalendarDays,Mountain,Coins,Target,Trash2,TrendingUp,ArrowUpRight,Palette,Clock3,TriangleAlert,Layers,Medal,close:X}
+const icon=i=>`<i data-i="${i}"></i>`
+function draw(){
+  for(const n of $$('[data-i]')){
+    const svg=createElement(icons[n.dataset.i])
+    svg.setAttribute('aria-hidden','true')
+    n.replaceWith(svg)
   }
 }
-const num=n=>BigInt(n).toLocaleString('en-US')
-const esc=s=>String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;')
-const day=d=>new Date(d+'T00:00Z').toLocaleDateString('en-US',{month:'short',day:'numeric',timeZone:'UTC'})
-const stamp=n=>new Date(n).toLocaleString('en-US',{month:'short',day:'numeric',hour:'numeric',minute:'2-digit'})
-const main=$('#main'),dialog=$('dialog'),content=$('#content')
-const host=window.chrome?.webview
-let rows=[],counter=0,pending=null,toast,hidden=localStorage.getItem('private')==='on',fault=''
-let auth=false
-function notice(text){
-  clearTimeout(toast)
-  $('#status').textContent=text
-  toast=setTimeout(()=>$('#status').textContent='',3000)
-}
+const esc=v=>String(v??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;')
+const num=n=>n==null?'—':n.toLocaleString('en-US')
+const short=n=>n==null?'—':n.toLocaleString('en-US',{notation:'compact',maximumFractionDigits:1})
+const date=(d,year=false)=>d?new Date(d+'T00:00Z').toLocaleDateString('en-US',{month:'short',day:'numeric',year:year?'numeric':undefined,timeZone:'UTC'}):'—'
+const span=days=>days.length?date(days[0].date,true)+' – '+date(days.at(-1).date,true):'No daily history'
+const main=$('#main'),dialog=$('dialog'),content=$('#content'),host=window.chrome?.webview
+const pages={Overview:'LayoutDashboard',Analytics:'ChartNoAxesCombined',Profiles:'UsersRound',Records:'Trophy',Wrapped:'Sparkles'}
+const colors=['#b29afb','#65dabe','#86b6ff','#f0b968','#ff92af','#71cddd']
+let page='Overview',rows=[],filter='',range=28,unit='Day',pending=null,counter=0,fault='',timer,sessions=[]
+let hidden=localStorage.private==='on'
+const prefs=JSON.parse(localStorage.getItem('settings4')||'{}')
+const key=p=>p.key||p.id
+const profile=p=>prefs[key(p)]||{}
+const label=p=>hidden||!p.email?(p.id==='pc'?'This PC':'Profile '+(rows.indexOf(p)+1)):profile(p).name||p.email
+const color=p=>colors[profile(p).color??(rows.indexOf(p)%colors.length)]
+const media=matchMedia('(prefers-color-scheme: light)')
+function theme(){document.documentElement.dataset.theme=prefs.theme==='system'?(media.matches?'light':'dark'):prefs.theme||'dark'}
+media.onchange=theme
+theme()
+function save(){localStorage.setItem('settings4',JSON.stringify(prefs));theme();dialog.close();render()}
+function notice(message){clearTimeout(timer);$('#status').textContent=message;timer=setTimeout(()=>$('#status').textContent='',3600)}
 function modal(title,html){
   $('#dialogTitle').textContent=title
   content.innerHTML=html
-  drawIcons()
+  draw()
   if(!dialog.open)dialog.showModal()
   dialog.scrollTop=0
 }
+const button=(id,i,title,style='')=>`<button id="${id}" class="${style}">${i?icon(i):''}${title}</button>`
+const tool=(id,i,title)=>`<button class="icon" id="${id}" aria-label="${title}" title="${title}">${icon(i)}</button>`
+const cancel=()=>button('cancel',null,'Cancel')
 function close(){
-  if(auth&&pending){
+  if(pending&&['activate','add','sessionAdd'].includes(pending.action)){
     host.postMessage({action:'cancel',request:pending.request})
-    content.innerHTML='<p>Canceling sign-in…</p>'
+    content.innerHTML='<p>Canceling…</p>'
   }else dialog.close()
 }
 $('#close').onclick=close
 dialog.oncancel=e=>{e.preventDefault();close()}
-$('#help').onclick=()=>{
-  modal('How TokenTally works',$('#about').innerHTML)
-  $('#choose').onclick=()=>{close();send('locate')}
-}
-$('#privacy').onclick=()=>{
-  hidden=!hidden
-  localStorage.setItem('private',hidden?'on':'off')
-  render()
-}
 function send(action,id){
-  if(!host){fault='Open TokenTally.exe to connect to the Codex CLI.';render();return}
-  if(pending)return
-  pending={action,request:++counter,id}
-  if(action==='add'){
-    auth=true
-    modal('Sign in with ChatGPT',`<progress aria-label="Waiting for sign-in"></progress>
-      <p>Choose a different account or workspace in your browser. OpenAI will sign you in through Codex. Come back here when it finishes.</p>
-      <p>This connection is separate from your usual Codex session.</p>
-      <div class="actions"><button id="cancel">Cancel sign-in</button></div>`)
-    $('#cancel').onclick=close
+  if(!host){notice('Open TokenTally.exe to use this action.');return}
+  if(pending){notice('Please wait for this update to finish.');return}
+  pending={action,id,request:++counter}
+  if(['add','activate','sessionAdd','sessions'].includes(action)){
+    const message={add:'Sign in with ChatGPT and select your account or workspace in the browser. This profile is separate from your Codex CLI login.',activate:'Confirming your new Codex selection. Complete sign-in in your browser if requested.',sessions:'Checking the sign-ins available to Codex on this PC…',sessionAdd:'Sign in through the browser to make another account available to the Codex CLI.'}
+    modal(action==='add'?'Add profile':'Switch Codex',`<progress aria-label="Working"></progress><p>${message[action]}</p>${action==='sessions'?'':cancel()}`)
   }
   host.postMessage(pending)
-  render()
+  if(!['savePng','saveCsv','print','launchCli'].includes(action)&&page!=='Wrapped')render()
 }
 host?.addEventListener('message',({data})=>{
-  if(pending?.request!==data.request)return
+  if(!pending||pending.request!==data.request)return
   const {action}=pending
   if(action==='add'&&data.workspaces){
-    modal('Choose a workspace',`<p>The profile you signed in to is already connected. Choose another workspace for this account.</p>
-      <div class="choices">${data.workspaces.map((label,i)=>`<button data-workspace="${i}">${esc(label)}</button>`).join('')}</div>
-      <div class="actions"><button id="cancel">Cancel</button></div>`)
-    $('#cancel').onclick=close
-    content.querySelectorAll('[data-workspace]').forEach(button=>button.onclick=()=>{
-      host.postMessage({action:'workspace',request:data.request,id:button.dataset.workspace})
-      content.innerHTML='<p role="status">Checking workspace usage…</p>'
-    })
-    content.querySelector('[data-workspace]')?.focus()
+    modal('Choose a workspace',`<p>This profile is already connected. Choose another workspace for the same login.</p><div class="choices">${data.workspaces.map((w,i)=>`<button data-workspace="${i}">${esc(w)}</button>`).join('')}</div>${cancel()}`)
     return
   }
   pending=null
-  if(auth){auth=false;dialog.close()}
+  if(['add','activate','sessionAdd','sessions'].includes(action))dialog.close()
   if(data.error){
-    if(action==='list'||action==='refresh')fault=data.error
-    else if(!data.error.includes('canceled')){
-      modal(action==='add'?'Couldn’t add profile':'Couldn’t update profiles',`<p role="alert">${esc(data.error)}</p><div class="actions"><button id="ok">Close</button></div>`)
-      $('#ok').onclick=close
-    }
+    if(['list','refresh'].includes(action))fault=data.error
+    else if(!data.error.includes('canceled'))modal('Couldn’t finish',`<p role="alert">${esc(data.error)}</p>${button('choose','Monitor','Locate Codex')}`)
+  }else if(['savePng','saveCsv','print','launchCli'].includes(action)){
+    if(action!=='print')notice(action==='launchCli'?'Codex launched':'File saved')
+    return
+  }else if(['sessions','sessionAdd'].includes(action)){
+    sessions=data.result
+    switcher()
   }else{
-    fault=''
     rows=data.result
+    fault=''
+    if(action==='list'){send('refresh');return}
+    if(action==='activate'){filter='';notice('Codex selection updated. Restart open Codex sessions.')}
+    if(action==='add'||action==='local'){filter='';notice('Profile connected')}
     if(action==='remove')notice('Profile removed')
-    if(action==='add'||action==='local')notice('Profile added')
+    tray()
   }
-  if(action==='list'&&!data.error){send('refresh');return}
-  render()
+  if(page!=='Wrapped'||action!=='refresh'||!$('.wrapped'))render()
 })
-
-function chart(days,counted){
-  if(!days.length)return `<div class="noDays"><i data-i="clock"></i><span>${pending?'Checking daily activity…':'No daily history available'}</span></div>`
-  const peak=Math.max(...days.map(d=>d.tokens),1)
-  return `<div class="graph">
-    <div class="line caption"><strong>Daily tokens</strong><span>${day(days[0].date)} – ${day(days.at(-1).date)}</span></div>
-    <div class="plot">${days.map(d=>{
-      const label=d.profiles?num(d.tokens)+' tokens · '+d.profiles+'/'+counted+' profiles':'No data'
-      const state=!d.profiles?'gap':d.profiles<counted?'partial':'full'
-      return `<button class="bar ${state}" aria-label="${day(d.date)} · ${label}"><span style="height:${100*d.tokens/peak}%"></span></button>`
-    }).join('')}<div id="tip" hidden></div></div>
-    <div class="line dates"><span class="key full">All profiles</span>${days.some(d=>d.profiles&&d.profiles<counted)?'<span class="key partial">Partial</span>':''}${days.some(d=>!d.profiles)?'<span class="key gap">No data</span>':''}<span>${num(days.reduce((sum,d)=>sum+BigInt(d.tokens??0),0n))} reported tokens</span></div>
-  </div>`
+function tray(){
+  const t=totals(rows,31),last=t.days.at(-1)
+  const today=new Date().toISOString().slice(0,10)
+  const month=today.slice(0,7)
+  const alerts=[]
+  for(const [period,value,stamp] of [['daily',last?.date===today?last.tokens:0,today],['monthly',summary(t.days.filter(d=>d.date.startsWith(month))).sum,month]]){
+    if(prefs[period]>0&&value>=prefs[period]&&prefs[period+'Sent']!==stamp){
+      alerts.push(`${short(value)} tokens reached your ${period} alert.`)
+      prefs[period+'Sent']=stamp
+    }
+  }
+  if(alerts.length){localStorage.settings4=JSON.stringify(prefs);notice(alerts.join(' '))}
+  host?.postMessage({action:'tray',total:t.counted?num(t.total):'Unavailable',alert:alerts.join(' ')})
 }
-function name(p,i){
-  return hidden||!p.email?(p.id==='pc'?'This PC':'Profile '+(i+1)):p.email
+function switcher(){
+  modal('Switch Codex',`<p>Choose the login and workspace for the Codex CLI on this PC. Dashboard filters are independent.</p>
+    <div class="choices">${sessions.map((s,i)=>`<button data-session="${i}" ${s.disabled||s.active?'disabled':''}>${icon(s.active?'Check':'ArrowLeftRight')}${esc(hidden?'Session '+(i+1):s.label)}${s.active?' · Active':s.disabled?' · Unavailable':''}</button>`).join('')}</div>
+    ${sessions.some(s=>s.canAdd)?'<p>Sign in here once for any missing account.</p>'+button('sessionAdd','Plus','Sign in to Codex'):'<p>This CLI supports workspace changes within one login. For another account, open its profile menu and choose Open Codex.</p>'}`)
 }
-function account(p,i,total){
-  const label=esc(name(p,i)), isPC=p.id==='pc'
-  const plan=esc([isPC&&!hidden&&p.email?'This PC':null,p.plan?.replace(/(^|_)([a-z])/g,(_,sep,c)=>(sep?' ':'')+c.toUpperCase()),hidden?null:p.workspace].filter(Boolean).join(' · '))
-  const detail=p.duplicate?'Already counted':p.error?(p.tokens==null?'Unavailable':'Saved count'):p.tokens==null?'Checking':'Synced'
-  const percent=total>0n&&p.tokens!=null&&!p.duplicate?Number(BigInt(p.tokens)*1000n/total)/10:0
-  return `<tr>
-    <td><div class="who"><span class="avatar">${isPC?'<i data-i="pc"></i>':esc(name(p,i)[0].toUpperCase())}</span>
-    <div><bdi>${label}</bdi><small>${plan}</small></div></div></td>
-    <td><span class="state ${p.error||p.duplicate?'stale':''}">${detail}</span><small>${p.updated?stamp(p.updated):''}</small></td>
-    <td class="share">${p.tokens==null||p.duplicate?'—':`<div><span><b style="width:${percent}%"></b></span>${percent}%</div>`}</td>
-    <td class="amount">${p.tokens==null||p.duplicate?'—':num(p.tokens)}</td>
-    <td><button class="icon" data-manage="${i}" aria-label="Manage ${label}" title="Manage profile"><i data-i="more"></i></button></td>
-    </tr>${p.error?`<tr class="issue"><td colspan="5">${esc(p.error)}</td></tr>`:''}`
+function confirmSwitch(i){
+  modal('Change the active Codex login?',`<p>Use <b>${esc(hidden?'Session '+(i+1):sessions[i].label)}</b> for new CLI sessions? Restart open Codex sessions to pick up the change.</p>
+  <p>The This PC row follows the new selection. Its old count leaves the total unless separately linked. Other profiles stay connected.</p>
+  <div class="actions">${cancel()}<button class="primary" data-activate="${i}">Switch Codex</button></div>`)
+}
+function filterModal(){
+  modal('View usage',`<p>This only filters TokenTally. To change the active Codex account, open Profiles.</p><div class="choices">
+  <button data-filter="-1">${icon('Layers')}All profiles ${!filter?icon('Check'):''}</button>
+  ${rows.map((p,i)=>`<button data-filter="${i}" ${p.duplicate?'disabled':''}>${who(p)}${filter===key(p)?icon('Check'):''}</button>`).join('')}</div>`)
+}
+function settings(){
+  modal('Settings',`<form id="prefs"><h3>Appearance</h3><div class="choices themes">${['dark','light','system'].map(v=>`<label><input type="radio" name="theme" value="${v}" ${(prefs.theme||'dark')===v?'checked':''}> ${v}</label>`).join('')}</div>
+  <h3>Usage alerts</h3><p>Combined daily and monthly totals use reported dates in UTC. Alerts run while TokenTally is open. Leave blank to disable.</p>
+  <div class="fields">${['daily','monthly'].map(k=>`<label>${k==='daily'?'Daily':'Monthly'} tokens<input type="number" min="1" max="9007199254740991" name="${k}" value="${prefs[k]||''}" placeholder="Off"></label>`).join('')}</div>
+  <h3>Cost estimate</h3><label>Blended USD rate per million tokens<input type="number" min="0.000001" max="1000000" step="any" name="rate" value="${prefs.rate||''}" placeholder="Enter your rate"></label><p>Used only for estimates in Analytics. Your profile doesn’t report the input, output or model mix.</p>
+  <div class="actions"><button type="button" id="help">About</button>${button('save',null,'Save changes','primary')}</div></form>`)
+  $('#prefs').onsubmit=e=>{
+    e.preventDefault()
+    const f=new FormData(e.currentTarget)
+    prefs.theme=f.get('theme')
+    for(const k of ['rate','daily','monthly']){
+      if(prefs[k]!==Number(f.get(k)))delete prefs[k+'Sent']
+      prefs[k]=Number(f.get(k))
+    }
+    save();tray();notice('Settings saved')
+  }
 }
 function manage(i){
-  const p=rows[i]
-  modal('Remove profile?',`<p>Remove <b>${esc(name(p,i))}</b> from this total?</p><p>${p.id==='pc'?'Your Codex account will stay signed in. You can include this PC again at any time.':'This also signs out of this separate TokenTally connection. Your other profiles stay connected.'}</p>
-    <div class="actions"><button id="cancel">Cancel</button><button id="confirm"><i data-i="trash"></i>Remove profile</button></div>`)
-  $('#cancel').onclick=close
-  $('#confirm').onclick=()=>{close();send('remove',p.id)}
-}
-function render(){
-  const {total,days,counted,missing,stale}=totals(rows)
-  const disabled=pending?'disabled':''
-  const display=counted?num(total):'—'
-  const pc=rows.some(p=>p.id==='pc')
-  const failed=missing||stale||fault
-  const state=pending?({add:'Connecting profile',remove:'Removing profile'}[pending.action]||'Refreshing profiles'):failed?'Check profiles':counted?'Up to date':'No profiles'
-  $('#privacy').innerHTML=`<i data-i="${hidden?'hide':'eye'}"></i>${hidden?'Show details':'Hide details'}`
-  $('#privacy').title=hidden?'Show profile details':'Hide profile details'
-  main.innerHTML=`<div class="line pagehead"><h1>Token overview</h1>
-    <div class="line actions">${failed?`<button id="locate" ${disabled}>Locate Codex</button>`:''}${!pc?`<button id="local" ${disabled}><i data-i="pc"></i>Include this PC</button>`:''}
-    <button id="refresh" ${disabled}><i data-i="refresh"></i>Refresh</button>
-    <button id="add" class="primary" ${disabled}><i data-i="plus"></i>Add profile</button></div></div>
-    ${fault?`<p class="warning" role="alert">${esc(fault)}</p>`:''}
-    <section class="overview">
-      <div class="summary">
-        <h2>Lifetime tokens <button class="icon" id="info" aria-label="About lifetime tokens"><i data-i="info"></i></button></h2>
-        <div class="figure"><strong id="total" class="${display.length>14?'long':''}">${display}</strong>
-        ${counted?'<button id="copy" class="icon" title="Copy combined total" aria-label="Copy combined total"><i data-i="copy"></i></button>':''}</div>
-        <p class="scope">${counted} profile${counted===1?'':'s'} counted${missing?' · '+missing+' unavailable':''}${stale?' · '+stale+' saved':''}</p>
-        <span role="status" class="sync ${pending?'working':failed?'stale':''}"><i data-i="${pending?'refresh':failed?'warning':'check'}"></i>${state}</span>
-      </div>
-      ${counted?chart(days,counted):`<div class="art">${$('#stack').innerHTML}</div>`}
-    </section>
-    <div class="line sub"><h2>Profiles</h2><span>Auto-refresh every 10 minutes</span></div>
-    ${rows.length?`<table><thead><tr><th>Account</th><th>Last sync</th><th class="share">Share</th><th>Lifetime tokens</th><th aria-label="Manage"></th></tr></thead>
-    <tbody>${rows.map((p,i)=>account(p,i,total)).join('')}</tbody></table>`:'<p class="empty">Select Add profile to sign in through Codex, or include the account on this PC.</p>'}
-    <p class="foot">OpenAI reports lifetime tokens for Work and Codex. Ordinary Chat messages are counted separately.</p>`
-  $('#add').onclick=()=>send('add')
-  if($('#locate'))$('#locate').onclick=()=>send('locate')
-  $('#refresh').onclick=()=>send('refresh')
-  if($('#local'))$('#local').onclick=()=>send('local')
-  $('#info').onclick=$('#help').onclick
-  if($('#copy'))$('#copy').onclick=async()=>{
-    try{await navigator.clipboard.writeText(String(total));notice('Lifetime total copied')}
-    catch{window.getSelection().selectAllChildren($('#total'));notice('Press Ctrl+C to copy')}
+  const p=rows[i],value=profile(p)
+  modal('Manage profile',`<form id="edit"><p>${esc(label(p))}</p>
+    <label>Nickname<input name="nickname" maxlength="35" placeholder="Use original name" value="${esc(hidden?'':value.name)}"></label>
+    <h3>Profile color</h3><div class="swatches">${colors.map((c,j)=>`<input type="radio" name="color" aria-label="${['Lilac','Mint','Blue','Gold','Rose','Aqua'][j]}" style="--ink:${c}" value="${j}" ${color(p)===c?'checked':''}>`).join('')}</div>
+    ${p.id!=='pc'?`<p><button type="button" data-cli="${i}">${icon('Monitor')}Open Codex</button></p>`:''}
+    <div class="actions"><button class="danger" type="button" data-remove="${i}">Remove</button>${cancel()}${button('save',null,'Save','primary')}</div></form>`)
+  $('#edit').onsubmit=e=>{
+    e.preventDefault()
+    const f=new FormData(e.currentTarget)
+    prefs[key(p)]={name:f.get('nickname').trim()||(hidden?value.name:''),color:Number(f.get('color'))}
+    save()
   }
-  document.querySelectorAll('[data-manage]').forEach(b=>{
-    b.disabled=!!pending
-    b.onclick=()=>manage(+b.dataset.manage)
-  })
-  const tip=$('#tip')
-  document.querySelectorAll('.bar').forEach(bar=>{
-    bar.onmouseenter=bar.onfocus=()=>{
-      tip.textContent=bar.getAttribute('aria-label')
-      tip.hidden=false
-      const center=bar.offsetLeft+bar.offsetWidth/2
-      tip.style.left=Math.max(0,Math.min(center-tip.offsetWidth/2,bar.parentElement.clientWidth-tip.offsetWidth))+'px'
-    }
-    bar.onmouseleave=bar.onblur=()=>tip.hidden=true
-    bar.onkeydown=e=>{if(e.key==='Escape')tip.hidden=true}
-  })
-  drawIcons()
 }
+function remove(i){
+  const p=rows[i]
+  modal('Remove profile?',`<p>Remove ${esc(label(p))} and its saved count from the dashboard? ${p.id==='pc'?'Your Codex CLI stays signed in.':'This signs out of this TokenTally connection.'}</p>
+  <div class="actions">${cancel()}<button class="danger" data-confirm="${i}">Remove profile</button></div>`)
+}
+
+function who(p){
+  const info=[p.id==='pc'&&label(p)!=='This PC'?'This PC':'',p.plan?.replaceAll('_',' '),hidden?'':p.workspace].filter(Boolean)
+  return `<span class="who"><span class="avatar" style="--ink:${color(p)}">${p.id==='pc'?icon('Monitor'):esc(label(p)[0]?.toUpperCase())}</span><span><bdi>${esc(label(p))}</bdi><small>${esc(info.join(' · '))}</small></span></span>`
+}
+function spark(p){
+  const history=totals([p]).days
+  const peak=Math.max(1,...history.map(d=>d.tokens))
+  return `<div class="spark" style="--ink:${color(p)}" aria-label="Recent daily activity">${history.map(d=>`<b style="height:${d.tokens?Math.max(10,Math.round(100*d.tokens/peak)):5}%"></b>`).join('')}</div>`
+}
+function table(list,total){
+  return `<table><thead><tr><th>Account</th><th>Last sync</th><th class="recent">Last 28 days</th><th class="share">Share</th><th>Lifetime tokens</th><th aria-label="Options"></th></tr></thead>
+    <tbody>${list.map(p=>{
+    const i=rows.indexOf(p),count=p.tokens!=null&&!p.duplicate,percent=count&&total?Number((BigInt(p.tokens)*1000n+total/2n)/total)/10:0
+    const state=p.duplicate?'Already counted':p.error?count?'Saved count':'Unavailable':count?'Synced':'Checking'
+    return `<tr><td><button data-filter="${i}" class="plain" ${p.duplicate?'disabled':''}>${who(p)}</button></td>
+      <td><span class="state ${p.error||p.duplicate?'warn':''}">${state}</span>${p.updated?`<small>${new Date(p.updated).toLocaleString('en-US',{month:'short',day:'numeric',hour:'numeric',minute:'2-digit'})}</small>`:''}</td>
+      <td class="recent">${spark(p)}</td><td class="share">${!count||!total?'—':`<div><span><b style="width:${percent}%;background:${color(p)}"></b></span>${percent}%</div>`}</td>
+      <td class="amount">${count?num(BigInt(p.tokens)):'—'}</td><td><button class="icon" data-manage="${i}" aria-label="Manage ${esc(label(p))}" ${pending?'disabled':''}>${icon('Ellipsis')}</button></td></tr>
+      ${p.error?`<tr class="issue"><td colspan="6">${esc(p.error)}</td></tr>`:''}`
+    }).join('')}</tbody></table>`
+}
+function options(values,selected,attr){
+  return `<div class="segments">${values.map(v=>`<button data-${attr}="${v}" aria-pressed="${v===selected}">${typeof v==='number'?v?v+'D':'All':v}</button>`).join('')}</div>`
+}
+const ranges=()=>options([7,28,90,0],range,'range')
+function chart(t,detailed){
+  if(!t.days.length)return `<div class="blank">${pending?'Checking daily activity…':'No daily history available'}</div>`
+  const plotted=groupDays(t.days,detailed?unit:'Day',t.counted)
+  const peak=Math.max(1,...plotted.map(d=>d.tokens))
+  const bar=d=>{
+    const gap=d.tokens==null,partial=d.missing||d.profiles<t.counted
+    const description=[date(d.date),d.end&&d.date!==d.end?'– '+date(d.end):'',gap?' · No data':' · '+num(d.tokens)+' tokens · '+(d.end?partial?'Partial':'All profiles':d.profiles+'/'+t.counted+' profiles')].join('')
+    return `<button aria-label="${description}" class="bar ${gap?'gap':partial?'partial':'full'}" data-tip><span style="height:${100*d.tokens/peak}%;min-height:${gap||d.tokens?3:0}px"></span></button>`
+  }
+  const partial=plotted.some(d=>d.tokens!=null&&(d.profiles<t.counted||d.missing))
+  return `<div class="chart"><div class="yaxis"><span>${short(peak)}</span><span>${short(Math.round(peak/2))}</span><span>0</span></div>
+    <div class="plot">${plotted.map(bar).join('')}</div></div>
+    <div class="ticks">${[...new Set([0,.25,.5,.75,1].map(x=>Math.round(x*(plotted.length-1))))].map(i=>`<span>${date(plotted[i].date)}</span>`).join('')}</div>
+    <div class="legend"><span class="full">All profiles</span>${partial?'<span class="partial">Partial</span>':''}${plotted.some(d=>d.tokens==null)?'<span class="gap">No data</span>':''}</div>`
+}
+function heatmap(t){
+  if(!t.days.length)return ''
+  const days=totals(current(),364).days
+  const months=days.map((d,i)=>d.date.endsWith('-01')&&i<days.length-14?`<span style="left:${i/days.length*100}%">${date(d.date).split(' ')[0]}</span>`:'').join('')
+  const peak=Math.max(1,...days.map(d=>d.tokens))
+  const offset=(new Date(days[0].date).getUTCDay()+6)%7
+  return `<section><div class="line"><h2>Activity calendar</h2><small>${span(days)}</small></div>
+    <div class="months">${months}</div><div class="heat"><div class="week"><small>Mon</small><small>Wed</small><small>Fri</small><small>Sun</small></div>
+    <div class="cells">${'<span></span>'.repeat(offset)}${days.map(d=>{
+      const level=d.tokens==null?-1:d.tokens?Math.ceil(Math.sqrt(d.tokens/peak)*4):0
+      return `<button class="level${level}" data-tip aria-label="${date(d.date,true)} · ${level<0?'No data':num(d.tokens)+' tokens · '+d.profiles+'/'+t.counted+' profiles'}"></button>`
+    }).join('')}</div></div>
+    <div class="scale">No data <i class="level-1"></i> Less ${[0,1,2,3,4].map(i=>`<i class="level${i}"></i>`).join('')} More</div></section>`
+}
+const metric=(i,label,value,sub)=>`<div class="metric"><span>${icon(i)}${label}</span><strong>${value}</strong><small>${sub}</small></div>`
+function overview(t,s,list){
+  const state=pending?'Refreshing…':fault||t.missing||t.stale?'Check profiles':t.counted?'Up to date':'No profiles'
+  const value=t.counted?num(t.total):'—'
+  return `<section class="overview">
+  <div class="summary">
+    <div class="inline"><h2>Lifetime tokens</h2>${tool('info','Info','About token counts')}</div>
+    <div class="figure"><strong id="total" style="--size:${Math.min(14,146/value.length)}cqw">${value}</strong>${t.counted?tool('copy','Copy','Copy total'):''}</div>
+    <p class="scope">${t.counted} profile${t.counted===1?'':'s'} counted${t.missing?' · '+t.missing+' unavailable':''}${t.stale?' · '+t.stale+' saved':''}</p>
+    <div class="minis"><div>${short(s.reported?s.sum:null)}<small>Reported tokens</small></div><div>${s.reported?s.active+' / '+s.reported:'—'}<small>Active days</small></div><div>${short(s.avg)}<small>Daily average</small></div></div>
+    <span class="sync ${pending?'working':fault||t.missing||t.stale?'warn':''}">${icon(pending?'RefreshCw':fault||t.missing||t.stale?'TriangleAlert':'Check')}${state}</span>
+  </div>
+  ${t.counted?`<div class="graph"><div class="line"><h2>Daily activity</h2>${ranges()}</div>${chart(t,false)}</div>`:`<div class="art">${$('#stack').innerHTML}</div>`}
+  </section>
+  <div class="line sub"><h2>${filter?'Selected profile':'Profiles'}</h2><button class="plain link" data-page="Profiles">Manage profiles ${icon('ArrowUpRight')}</button></div>
+  ${list.length?table(list,t.total):'<p>Choose Add profile to connect your first account.</p>'}`
+}
+function analytics(t,s){
+  const price=prefs.rate&&s.reported?(s.sum/1e6*prefs.rate).toLocaleString('en-US',{style:'currency',currency:'USD',maximumFractionDigits:2}):'—'
+  return `<section class="analysis"><div class="line"><h2>Reported usage</h2>${ranges()}</div>
+  <div class="metrics">${metric('Layers','Tokens',short(s.reported?s.sum:null),s.reported+' reported days')}
+    ${metric('CalendarDays','Daily average',short(s.avg),'Per reported day')}
+    ${metric('TrendingUp','30-day forecast',short(s.reported>=3?s.avg*30:null),s.reported>=3?'Daily average × 30':'Needs 3 reported days')}
+    ${metric('Coins','Est. API cost',price,`<button class="plain link" id="rate">${prefs.rate?'$'+prefs.rate+' per 1M':'Set a rate'}</button>`)}</div>
+    <div class="line"><small>${span(t.days)}</small>${options(['Day','Week','Month'],unit,'unit')}</div>${chart(t,true)}
+    <small>Estimates use available readings, including partial days. Missing days are excluded. Actual charges depend on model and usage.</small></section>
+    ${heatmap(t)}
+    <section><h2>Profile comparison</h2><small>Reported tokens in this period</small>${comparison(t)}</section>`
+}
+function comparison(t){
+  if(!t.days.length)return '<p>No daily data.</p>'
+  const items=current().filter(p=>!p.duplicate&&p.tokens!=null).map(p=>({p,...summary((p.days||[]).filter(d=>d.startDate>=t.days[0].date&&d.startDate<=t.days.at(-1).date))})).sort((a,b)=>b.sum-a.sum)
+  const max=Math.max(1,...items.map(x=>x.sum))
+  return items.map(({p,sum,reported})=>`<div class="compare">${who(p)}<span><b style="width:${sum/max*100}%;background:${color(p)}"></b></span><strong>${reported?num(sum):'—'}</strong></div>`).join('')
+}
+function records(t,s){
+  const target=[1000,1e4,1e5,1e6,1e7,1e8,1e9,1e10,1e11,1e12,1e13].find(n=>BigInt(n)>t.total)
+  const goals=[['Layers','First million',t.total>=1000000n,'1M lifetime tokens'],['Flame','On a roll',s.streak>=7,'7 consecutive active days'],['CalendarDays','Regular',s.active>=30,'30 active days'],['Mountain','Big day',s.peak?.tokens>=1e7,'10M tokens in a day'],['Medal','Nine digits',t.total>=100000000n,'100M lifetime tokens'],['Trophy','Billion club',t.total>=1000000000n,'1B lifetime tokens']]
+  return `<section><div class="line"><h2>Personal bests</h2><small>${span(t.days)}</small></div>
+  <div class="metrics">${metric('Mountain','Peak day',short(s.peak?.tokens),date(s.peak?.date,true))}${metric('Flame','Longest streak',s.streak+' days','Consecutive activity')}${metric('CalendarDays','Active days',s.active,'Across saved history')}${metric('Trophy','Next milestone',target?short(target):'Complete',target?short(BigInt(target)-t.total)+' to go':'All goals reached')}</div>
+  ${target?`<progress value="${t.total}" max="${target}" aria-label="Lifetime milestone"></progress>`:''}</section>
+  ${heatmap(t)}<section><h2>Achievements</h2><div class="badges">${goals.map(([i,title,won,description])=>`<div class="${won?'won':''}">${icon(i)}<div><b>${title}</b><small>${description} · ${won?'Earned':'Locked'}</small></div></div>`).join('')}</div></section>`
+}
+
+function current(){return filter?rows.filter(p=>key(p)===filter&&!p.duplicate):rows}
+function render(){
+  if(filter&&!current().length)filter=''
+  const list=current(),scope=filter?label(list[0]):'All profiles'
+  const t=totals(list,page==='Records'||page==='Wrapped'?0:range)
+  const s=summary(t.days)
+  $('nav').innerHTML=Object.entries(pages).map(([name,i])=>`<button data-page="${name}" ${name===page?'aria-current="page"':''}>${icon(i)}<span>${name}</span></button>`).join('')
+  $('.tools').innerHTML=tool('privacy',hidden?'EyeOff':'Eye',hidden?'Show details':'Hide details')+tool('settings','Settings2','Settings')
+  const all=totals(rows)
+  const heading=page==='Profiles'?'Profiles':page==='Records'?'Records & milestones':page==='Wrapped'?'TokenTally Wrapped':page
+  const ctrls=page==='Analytics'?button('csv','Download','CSV')+button('print','Printer','Print / PDF'):
+    page==='Profiles'?button('sessions','ArrowLeftRight','Switch Codex')+button('add','Plus','Add profile','primary'):
+    page==='Overview'?button('refresh','RefreshCw','Refresh')+button('add','Plus','Add profile','primary'):''
+  main.innerHTML=`<div class="line pagehead"><div class="title"><h1>${heading}</h1>
+    ${page==='Profiles'?'':`<button id="filter" title="Filter this dashboard">${icon(filter?'UsersRound':'Layers')}<span>${esc(scope)}</span>${icon('ChevronDown')}</button>`}</div><div class="actions">${ctrls}</div></div>
+    ${fault?`<p role="alert" class="warning">${esc(fault)}</p>`:''}
+    ${all.missing||all.stale||fault?`<div class="warning line"><span>${all.stale?all.stale+' saved count'+(all.stale===1?'':'s')+' included. ':''}${all.missing?all.missing+' unavailable profile'+(all.missing===1?'':'s')+' excluded.':''}</span>${rows.some(p=>p.error?.includes('locate'))?button('locate','Monitor','Locate Codex'):''}</div>`:''}
+    <div id="view"></div>
+    <footer><span>Work and Codex tokens · Chat messages excluded</span><button class="plain" id="about">${icon('Info')} How it works</button></footer>`
+  const view=$('#view')
+  if(page==='Wrapped')view.append(wrapped({total:t.total,peak:s.peak?.tokens??null,active:s.reported?s.active:null,streak:s.reported?s.streak:null,counted:t.counted,range:span(t.days),save:base64=>send('savePng',base64)}))
+  else if(page==='Overview')view.innerHTML=overview(t,s,list)
+  else if(page==='Analytics')view.innerHTML=analytics(t,s)
+  else if(page==='Records')view.innerHTML=records(t,s)
+  else view.innerHTML=`<section class="profilePage"><div class="line"><h2>${all.counted} counted · ${all.counted?num(all.total):'—'} tokens</h2>${button('refresh','RefreshCw','Refresh')}</div>
+    <p>Click an account to view its usage. Switch Codex changes the CLI on this PC.</p>
+    ${rows.length?table(rows,all.total):'<p>No profiles connected.</p>'}
+    ${rows.some(p=>p.id==='pc')?'':button('local','Monitor','Include this PC')}</section>`
+  if(page==='Analytics'&&!s.reported)$('#csv').disabled=true
+  if(pending)for(const el of $$('#refresh,#add,#local,#sessions,#locate,#csv,#print'))el.disabled=true
+  draw()
+  tip.hidden=true
+  for(const container of $$('.plot,.cells')){
+    const items=[...container.querySelectorAll('[data-tip]')]
+    items.forEach((item,i)=>item.tabIndex=i===items.length-1?0:-1)
+    container.onkeydown=e=>{
+      const step=container.classList.contains('cells')?7:1
+      const delta={ArrowRight:step,ArrowLeft:-step,ArrowUp:-1,ArrowDown:1,Home:-items.length,End:items.length}[e.key]
+      if(!delta)return
+      e.preventDefault()
+      const next=items[Math.min(items.length-1,Math.max(0,items.indexOf(e.target)+delta))]
+      e.target.tabIndex=-1;next.tabIndex=0;next.focus()
+    }
+  }
+}
+function go(name){$('#status').textContent='';page=name;render();window.scrollTo(0,0)}
+function copy(){
+  const total=$('#total')
+  navigator.clipboard.writeText(total.textContent.replaceAll(',','')).then(()=>notice('Total copied'),()=>{
+    window.getSelection().selectAllChildren(total);notice('Press Ctrl+C to copy')
+  })
+}
+document.addEventListener('click',e=>{
+  const b=e.target.closest('button')
+  if(!b||b.disabled||b.id==='close')return
+  const d=b.dataset,id=b.id
+  if(d.page)return go(d.page)
+  if(d.range){range=Number(d.range);return render()}
+  if(d.unit){unit=d.unit;return render()}
+  if(d.filter!=null){filter=d.filter==='-1'?'':key(rows[+d.filter]);dialog.close();return go(page==='Profiles'?'Overview':page)}
+  if(d.cli!=null){
+    modal('Open Codex with this profile?',`<p>Choose a project folder to open an interactive Codex terminal for ${esc(label(rows[+d.cli]))}. It uses this profile’s separate settings and session history. Your default CLI login stays the same.</p><div class="actions">${cancel()}<button class="primary" data-launch="${d.cli}">Choose folder</button></div>`)
+    return
+  }
+  if(d.launch!=null){dialog.close();return send('launchCli',rows[+d.launch].id)}
+  if(d.manage!=null)return manage(+d.manage)
+  if(d.remove!=null)return remove(+d.remove)
+  if(d.confirm!=null){close();return send('remove',rows[+d.confirm].id)}
+  if(d.session!=null)return confirmSwitch(+d.session)
+  if(d.activate!=null)return send('activate',sessions[+d.activate].id)
+  if(d.workspace!=null){
+    host.postMessage({action:'workspace',request:pending.request,id:d.workspace})
+    content.innerHTML='<p>Checking workspace usage…</p>'
+    return
+  }
+  if(id==='cancel'){e.preventDefault();return close()}
+  if(id==='privacy'){hidden=!hidden;localStorage.private=hidden?'on':'off';return render()}
+  if(id==='copy')return copy()
+  if(id==='filter')return filterModal()
+  if(['settings','rate'].includes(id))return settings()
+  if(['help','about','info'].includes(id)){e.preventDefault();return modal('How TokenTally works',$('#aboutTemplate').innerHTML)}
+  if(id==='choose'){dialog.close();return send('locate')}
+  if(id==='csv'){
+    const t=totals(current(),range)
+    return send('saveCsv',btoa(csv(t.days,t.counted)))
+  }
+  if(['add','local','refresh','sessions','sessionAdd','print','locate'].includes(id))send(id)
+})
+const tip=document.createElement('div')
+tip.id='tip'
+tip.hidden=true
+document.body.append(tip)
+function hover(e){
+  const b=e.target.closest('[data-tip]')
+  if(!b){tip.hidden=true;return}
+  tip.textContent=b.getAttribute('aria-label')
+  tip.hidden=false
+  const box=b.getBoundingClientRect()
+  tip.style.left=Math.max(8,Math.min(box.x+box.width/2-tip.offsetWidth/2,innerWidth-tip.offsetWidth-18))+'px'
+  tip.style.top=Math.max(6,box.y-tip.offsetHeight-6)+'px'
+}
+for(const evt of ['pointerover','focusin'])document.addEventListener(evt,hover)
+for(const evt of ['scroll','pointerleave','focusout'])document.addEventListener(evt,()=>tip.hidden=true)
+document.addEventListener('keydown',e=>{if(e.key==='Escape')tip.hidden=true})
 send('list')
 setInterval(()=>{if(!pending&&!dialog.open&&rows.length)send('refresh')},600000)

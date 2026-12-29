@@ -1,27 +1,59 @@
-# TokenTally 3
+<img src="src/mark.svg" alt="" width="48">
 
-**[Download TokenTally.exe for Windows x64](https://github.com/profek67/TokenTally/releases/latest/download/TokenTally.exe)** · [Release notes](https://github.com/profek67/TokenTally/releases/latest)
+# TokenTally 4
 
-Open the EXE to get started. TokenTally automatically looks for an existing Codex installation. You can skip downloading the source code.
+[![Windows release](https://github.com/profek67/TokenTally/actions/workflows/release.yml/badge.svg)](https://github.com/profek67/TokenTally/actions/workflows/release.yml)
+[![Latest release](https://img.shields.io/github/v/release/profek67/TokenTally?color=9d85ee)](https://github.com/profek67/TokenTally/releases/latest)
+[![Downloads](https://img.shields.io/github/downloads/profek67/TokenTally/total?color=208570)](https://github.com/profek67/TokenTally/releases)
 
-TokenTally combines the Lifetime tokens shown on your ChatGPT profiles. [OpenAI describes the metric](https://help.openai.com/en/articles/20001539-shareable-profiles-in-chatgpt) as Work and Codex token activity in the selected workspace. Chat message counts are separate. The app reads the totals from [Codex app server](https://learn.chatgpt.com/docs/app-server#7-token-usage-chatgpt) through `account/usage/read`. There is no browser extension, chat client, export step or token estimate.
+**One lifetime token count across your personal and work profiles.** See where your usage comes from, compare profiles, and make a share card without exposing your email.
+
+### [Download TokenTally.exe for Windows x64](https://github.com/profek67/TokenTally/releases/latest/download/TokenTally.exe)
+
+[Release notes](CHANGELOG.md) · [Animated tour](docs/tour.gif) · [Privacy and security](SECURITY.md)
+
+![TokenTally overview with three fictional profiles and combined daily activity](docs/overview.png)
 
 ## Get started
 
-Use Windows x64 with .NET Framework 4.8, Microsoft Edge WebView2 Runtime and a current official Codex CLI that supports account usage. TokenTally checks PowerShell automatically using Get-Command with no shell profile, then checks the standard CLI installation, npm package folders, the current process and Windows PATH settings, and the official Codex Desktop package. If detection fails, **Locate Codex** lets you select your installation manually. For npm launchers TokenTally finds the native binary without running the launcher script. The selected binary path is saved locally. No Codex binary is included or downloaded. This build was tested with Codex CLI 0.179.0.
+1. Put the unsigned EXE in a writable folder on Windows x64. You need Microsoft Edge WebView2, .NET Framework 4.8 and an existing [Codex CLI](https://developers.openai.com/codex/cli/) or a compatible Codex Desktop installation. TokenTally never downloads or bundles Codex.
+2. Open TokenTally. It looks for the CLI through PowerShell, npm, Windows paths and Codex Desktop. If needed, use **How it works → Locate Codex**. **This PC** follows the current Codex CLI sign-in.
+3. Choose **Add profile** and sign in through the OpenAI browser window for each additional account or workspace. Organizational restrictions still apply. If you sign into a profile already connected, TokenTally offers other accessible workspaces when Codex supplies them.
+4. The total refreshes on startup and every ten minutes. Minimize to the Windows tray for background tracking. Click the tray icon to restore the window. Close the app or choose **Quit** to exit.
 
-1. Open **TokenTally.exe**. The **This PC** row follows your current Codex CLI sign-in. If you change that account outside TokenTally, the row changes at the next successful refresh.
-2. Choose **Add profile** for each additional sign-in. Pick the desired account and workspace in the OpenAI browser window, then return to TokenTally. You can also use this button when there is no account on this PC. Access depends on your account and organization settings.
-3. The dashboard refreshes on launch and every ten minutes while open. **Refresh** checks immediately. **Hide details** conceals email and workspace labels. The copy button copies just the combined number.
-4. The row menu lets you remove an account. Removing **This PC** stops including that row and keeps Codex signed in. Use **Include this PC** to restore it. Removing an added connection asks Codex to sign that separate session out.
+## Which switch do I use?
 
-Each refresh replaces the previous value. The counter can lag behind your latest activity. A failed read keeps a clearly marked saved count where available. Unavailable profiles without a saved count are excluded. The chart shows 28 calendar days ending on the latest reporting date. Partial bars sum available readings. A gray dot means no data. Hover or focus a bar to see its coverage. They are never added to the lifetime figure.
+| Goal | Control | Effect |
+|---|---|---|
+| Inspect one account | **All profiles** or click a row | Filters Overview, Analytics, Records and Wrapped. Your CLI sign-in stays unchanged. |
+| Change the active workspace | **Profiles → Switch Codex** | Shows the choices offered by your CLI. Confirm before switching. Restart existing Codex sessions to pick up changes. |
+| Work under a different linked account | **Profiles → … → Open Codex** | Pick a project folder to launch a separate terminal under that linked profile. Its Codex settings and history are separate. |
+| Rename, recolor or remove a profile | **…** on the row | Removing This PC leaves Codex signed in. Removing an added profile signs out its separate connection. |
 
-TokenTally checks the user and workspace IDs together. Existing connections pick up their workspace IDs on successful refresh. When an ID is unavailable, TokenTally checks the plan and workspace name. If browser sign-in returns an existing profile, TokenTally offers other accessible workspaces reported by Codex. This uses experimental workspace support and only changes the new, isolated connection. Some workspaces require a separate organization sign-in in your browser.
+The **This PC** row changes with the active CLI login. Its previous count leaves the total unless separately connected. Previously observed daily history is retained locally for when you return. Global switching across multiple logins is offered only on CLI versions that report support. Workspace selection uses experimental Codex features.
 
-## Privacy and sharing
+## What is measured?
 
-Share **TokenTally.exe** or this clean source package. The app is unsigned. Recipients need their own Codex installation and authorized accounts. Do not share the **%LOCALAPPDATA%\TokenTally** directory. It contains local app state and the separate Codex homes for added profiles. Codex handles browser authentication and its own credential storage. The Windows host protects cached identity and usage data with current-user DPAPI. The dashboard receives display data only. It does not read conversation contents or send prompts. Previous versions' local imports and chat records are left untouched and excluded from the total.
+TokenTally reads [account/usage/read](https://learn.chatgpt.com/docs/app-server#7-token-usage-chatgpt). The [OpenAI profile metric](https://help.openai.com/en/articles/20001539-shareable-profiles-in-chatgpt) covers Work and Codex. Ordinary Chat messages have a separate count. TokenTally never estimates tokens from message text.
+
+- **Overview** adds the latest lifetime reading once per distinct user and workspace. It keeps saved readings clearly labeled when offline and excludes unavailable profiles without readings. IDs are preferred. If unavailable, matching falls back to email, plan type and workspace name.
+- **Analytics** groups saved daily readings by day, Monday-based week or month. Mint bars have full profile coverage. Purple bars are partial. A gap means no report. A refresh replaces each date and keeps older observations. Missing dates never count as zero. History starts with whatever the service returns.
+- **Forecast and cost** use reported days including partial ones. The 30-day projection needs three reported days. Enter your own blended dollars per million tokens in Settings to model a cost. The model and input/output mix are unknown. Estimates are independent of subscription billing.
+- **Records** shows the peak day, active days, longest observed streak and token milestones. Unknown dates break streaks. The calendar covers the last 52 weeks ending on the latest reading.
+- **Alerts** use the combined reported total for the UTC day or month. They depend on refresh timing, reporting delays and Windows notification settings. Settings also offers dark, light and system themes.
+- **Exports** include daily CSV, Print / PDF through the system print dialog, and a 1080 × 1350 PNG under Wrapped. Printouts can include account labels. Hide details first if sharing.
+
+![TokenTally Wrapped with sample data](docs/wrapped.png)
+
+## Updates
+
+Download 4.0 once if you have an older version. Keep your existing Windows user and profile folder. From 4.0 onward, the app checks GitHub at startup and every six hours. You can check manually from the tray menu. A verified newer stable build replaces the EXE on normal exit. The next launch uses that version. A `.previous` backup stays alongside it. See [security details](SECURITY.md) for the trust model.
+
+## Roadmap
+
+- Verify more CLI versions and workspace sign-in configurations.
+- Explore signed Windows releases and improved coverage for sparse histories.
+- Add more reporting options as OpenAI exposes additional metrics.
 
 ## Build and test
 
@@ -40,6 +72,7 @@ npm ci
 npm run build
 npm test
 ./native/build.ps1
+./tests/UpdaterTest.ps1
 ```
 
 The output is `native\TokenTally.exe`. The intermediate HTML needs the native bridge. The first Windows build downloads the pinned Microsoft WebView2 SDK and verifies its checksum.

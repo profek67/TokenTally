@@ -33,16 +33,18 @@ sealed class CodexClient : IDisposable
     bool initialized;
     string loginId;
 
-    public CodexClient(string exe, string home)
+    internal static ProcessStartInfo StartInfo(string exe,string home,string folder)
     {
-        managed = home != null;
-        var start = new ProcessStartInfo(exe, "app-server --stdio") {
-            UseShellExecute = false, CreateNoWindow = true,
-            RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true,
-            StandardOutputEncoding = new UTF8Encoding(false),
-            WorkingDirectory = Path.GetDirectoryName(Path.GetFullPath(exe))
+        bool interactive=folder!=null;
+        if(interactive && (home==null || !Path.IsPathRooted(folder) || !Directory.Exists(folder)))
+            throw new UserError("Choose an existing project folder for the selected profile.");
+        var start = new ProcessStartInfo(exe, interactive ? "" : "app-server --stdio") {
+            UseShellExecute = false, CreateNoWindow = !interactive,
+            RedirectStandardInput = !interactive, RedirectStandardOutput = !interactive, RedirectStandardError = !interactive,
+            WorkingDirectory = interactive ? folder : Path.GetDirectoryName(Path.GetFullPath(exe))
         };
-        if (managed) {
+        if(!interactive) start.StandardOutputEncoding = new UTF8Encoding(false);
+        if (home!=null) {
             if (String.IsNullOrWhiteSpace(home) || !Path.IsPathRooted(home) || !Directory.Exists(home))
                 throw new UserError("Could not open the local account folder.");
             foreach (var key in start.EnvironmentVariables.Keys.Cast<string>().ToArray()) {
@@ -51,9 +53,28 @@ sealed class CodexClient : IDisposable
                     key.StartsWith("CHATGPT_", StringComparison.OrdinalIgnoreCase))
                     start.EnvironmentVariables.Remove(key);
             }
-            start.WorkingDirectory = start.EnvironmentVariables["CODEX_HOME"] = Path.GetFullPath(home);
-            start.Arguments += " -c cli_auth_credentials_store=auto";
+            start.EnvironmentVariables["CODEX_HOME"] = Path.GetFullPath(home);
+            if(!interactive) start.WorkingDirectory = Path.GetFullPath(home);
+            start.Arguments += (interactive?"":" ")+"-c cli_auth_credentials_store=auto";
         }
+        return start;
+    }
+
+    public static void LaunchCli(string exe,string home,string folder)
+    {
+        if(String.IsNullOrWhiteSpace(folder)) throw new UserError("Choose a project folder.");
+        var start=StartInfo(exe,home,folder);
+        try {
+            using(var process=Process.Start(start)) {
+                if(process==null) throw new InvalidOperationException();
+            }
+        } catch(Exception) { throw new UserError("Couldn’t launch the Codex terminal. Verify the CLI and project folder."); }
+    }
+
+    public CodexClient(string exe, string home)
+    {
+        managed=home!=null;
+        var start=StartInfo(exe,home,null);
         try {
             server = Process.Start(start);
             server.BeginErrorReadLine(); // Drain stderr without surfacing CLI diagnostics or login URLs.
@@ -101,8 +122,9 @@ sealed class CodexClient : IDisposable
             if (!Equals(Get(data,"id"), id) || data.ContainsKey("method")) continue;
             var error = Get(data,"error") as Json;
             if (error != null) {
-                if(method=="accountSession/list") throw new UserError("That profile is already included. Codex couldn’t list other workspaces. Select your workspace during browser sign-in and retry.");
-                if(method=="accountSession/switch") throw new UserError("Codex couldn’t switch to that workspace. Select it during browser sign-in and complete any required organization sign-in.");
+                if(method=="accountSession/list") throw new UserError("Codex couldn’t list saved logins. Check the connection and update the Codex CLI.");
+                if(method=="accountSession/switch") throw new UserError("Codex couldn’t switch to that workspace. Check that the login is still active and complete any required organization sign-in.");
+                if(method=="accountSession/add") throw new UserError("This Codex installation couldn’t add a login. Update the CLI and check your organization’s sign-in policy.");
                 if (Equals(Get(error,"code"), -32601)) throw new UserError("Update Codex to a version that supports profile usage.");
                 if (method == "account/login/start") throw new UserError("Could not start ChatGPT sign-in. Close any other login attempt and retry.");
                 if (method == "account/logout") throw new UserError("Codex could not sign out this profile. Please try again.");
@@ -123,7 +145,7 @@ sealed class CodexClient : IDisposable
             try {
                 if (!initialized) {
                     await Call("initialize", new {
-                        clientInfo = new { name = "tokentally", title = "TokenTally", version = "3.0.6" },
+                        clientInfo = new { name = "tokentally", title = "TokenTally", version = "4.0.0" },
                         capabilities = new { experimentalApi = true }
                     }, stop).ConfigureAwait(false);
                     Send(new { method = "initialized", @params = new {} });
@@ -187,25 +209,80 @@ sealed class CodexClient : IDisposable
         if (!managed) throw new UserError("Your existing Codex session is read-only.");
         return Run(ct, 300, async stop => {
             var result = await Call("account/login/start", new { type = "chatgpt" }, stop).ConfigureAwait(false);
-            loginId = Get(result,"loginId") as string;
-            Uri url;
-            if (!Equals(Get(result,"type"), "chatgpt") || String.IsNullOrWhiteSpace(loginId) ||
-                !Uri.TryCreate(Get(result,"authUrl") as string, UriKind.Absolute, out url) ||
-                url.Scheme != "https" || !url.IsDefaultPort || url.UserInfo.Length != 0 ||
-                (url.Host != "auth.openai.com" && url.Host != "chatgpt.com"))
-                throw new UserError("Codex did not return a valid OpenAI sign-in link. Update Codex and retry.");
-            if (stop.IsCompleted) throw new OperationCanceledException();
-            try { Process.Start(new ProcessStartInfo(url.AbsoluteUri) { UseShellExecute = true }); }
-            catch (Exception) { throw new UserError("Could not open the default browser. Check your Windows browser settings."); }
-            while (true) {
-                var message = await Receive(stop).ConfigureAwait(false);
-                var args = Get(message,"params") as Json;
-                if (!Equals(Get(message,"method"), "account/login/completed") || !Equals(Get(args,"loginId"), loginId)) continue;
-                loginId = null;
-                if (!Equals(Get(args,"success"),true))
-                    throw new UserError("ChatGPT sign-in did not finish. Try again and approve the connection in your browser.");
-                return await Identity(stop).ConfigureAwait(false);
+            if(!Equals(Get(result,"type"), "chatgpt")) throw new UserError(Invalid);
+            await BrowserLogin(result,stop).ConfigureAwait(false);
+            return await Identity(stop).ConfigureAwait(false);
+        });
+    }
+
+    async Task BrowserLogin(Json result,Task stop)
+    {
+        loginId = (Get(result,"loginId") ?? Get(result,"login_id")) as string;
+        Uri url;
+        if (String.IsNullOrWhiteSpace(loginId) ||
+            !Uri.TryCreate((Get(result,"authUrl") ?? Get(result,"auth_url")) as string, UriKind.Absolute, out url) ||
+            url.Scheme != "https" || !url.IsDefaultPort || url.UserInfo.Length != 0 ||
+            (url.Host != "auth.openai.com" && url.Host != "chatgpt.com"))
+            throw new UserError("Codex did not return a valid OpenAI sign-in link. Update Codex and retry.");
+        if (stop.IsCompleted) throw new OperationCanceledException();
+        try { Process.Start(new ProcessStartInfo(url.AbsoluteUri) { UseShellExecute = true }); }
+        catch (Exception) { throw new UserError("Could not open the default browser. Check your Windows browser settings."); }
+        while (true) {
+            var message = await Receive(stop).ConfigureAwait(false);
+            var args = Get(message,"params") as Json;
+            if (!Equals(Get(message,"method"), "account/login/completed") || !Equals(Get(args,"loginId"), loginId)) continue;
+            loginId = null;
+            if (!Equals(Get(args,"success"),true))
+                throw new UserError("ChatGPT sign-in did not finish. Try again and approve the connection in your browser.");
+            return;
+        }
+    }
+
+    public Task<CliSession[]> Sessions(bool add,CancellationToken ct)
+    {
+        if(managed) throw new UserError("Open Codex sessions on this PC instead.");
+        return Run(ct,add?300:45,async stop=>{
+            if(add) {
+                var result=await Call("accountSession/add",new {switchToAddedAccount=false},stop).ConfigureAwait(false);
+                await BrowserLogin(result,stop).ConfigureAwait(false);
             }
+            var response=await Call("accountSession/list",new {refreshWorkspaceMetadata=true},stop).ConfigureAwait(false);
+            var list=Get(response,"sessions") as System.Collections.IList;
+            if(list==null) throw new UserError(Invalid);
+            var choices=new List<CliSession>();
+            bool multi=Equals(Get(response,"supportsChatgptAccountSwitching"),true);
+            foreach(var session in list.OfType<Json>()) {
+                var saved=Get(session,"sessionId") as string;
+                var workspaces=Get(session,"workspaces") as System.Collections.IList;
+                if(String.IsNullOrEmpty(saved) || workspaces==null) continue;
+                bool active=Equals(Get(session,"isActive"),true);
+                var name=Get(session,"email") as string ?? Get(session,"displayName") as string ?? "Codex login";
+                foreach(var w in workspaces.OfType<Json>()) {
+                    var account=Get(w,"accountId") as string;
+                    if(String.IsNullOrEmpty(account) || Equals(Get(w,"isDeactivated"),true)) continue;
+                    var label=Equals(Get(w,"kind"),"personal")?"Personal":Get(w,"name") as string;
+                    choices.Add(new CliSession {
+                        session=saved,account=account,user=Get(session,"userId") as string,
+                        label=name+" · "+(String.IsNullOrWhiteSpace(label)?"Workspace "+(choices.Count+1):label),
+                        active=active && Equals(account,Get(session,"selectedWorkspaceAccountId")),
+                        disabled=!active && !multi,canAdd=multi
+                    });
+                }
+            }
+            return choices.ToArray();
+        });
+    }
+
+    public Task<ProfileSnapshot> Activate(CliSession choice,CancellationToken ct)
+    {
+        if(managed || choice.disabled || choice.active) throw new UserError("Choose an available Codex login.");
+        return Run(ct,300,async stop=>{
+            var result=await Call("accountSession/switch",new {sessionId=choice.session,accountId=choice.account,allowBrowserLogin=true},stop).ConfigureAwait(false);
+            if(result.ContainsKey("auth_url") || result.ContainsKey("authUrl")) await BrowserLogin(result,stop).ConfigureAwait(false);
+            var profile=await Identity(stop).ConfigureAwait(false);
+            if(profile.workspaceId!=choice.account || (!String.IsNullOrEmpty(choice.user) && profile.userId!=choice.user))
+                throw new UserError("Codex didn’t confirm the selected account. Refresh and check the active login before continuing.");
+            return profile;
         });
     }
 

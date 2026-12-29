@@ -1,7 +1,10 @@
 using System;
+using System.IO;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Web.Script.Serialization;
+using System.Windows.Forms;
 using Microsoft.Web.WebView2.Core;
 
 public class UserError : Exception
@@ -19,7 +22,7 @@ sealed class Bridge
     }
 
     readonly Profiles profiles;
-    readonly JavaScriptSerializer json = new JavaScriptSerializer();
+    readonly JavaScriptSerializer json = new JavaScriptSerializer {MaxJsonLength=32*1024*1024};
     readonly CoreWebView2 web;
     CancellationTokenSource active;
     int pending;
@@ -59,6 +62,30 @@ sealed class Bridge
         catch (InvalidOperationException) { }
     }
 
+    static void SaveExport(string action,string payload)
+    {
+        bool png=action=="savePng";
+        string extension=png?".png":".csv";
+        if(String.IsNullOrEmpty(payload) || payload.Length>11184812) throw new UserError("Export must be 8 MB or smaller.");
+        byte[] data;
+        try { data=Convert.FromBase64String(payload); }
+        catch(FormatException) { throw new UserError("Couldn’t decode the exported file."); }
+        if(data.Length==0 || data.Length>8388608 || (png && !data.Take(8).SequenceEqual(new byte[]{137,80,78,71,13,10,26,10})))
+            throw new UserError("Invalid export format or size.");
+        using(var pick=new SaveFileDialog {
+            Title=png?"Save share card":"Save daily usage",
+            FileName="TokenTally-"+DateTime.Now.ToString("yyyy-MM-dd")+extension,
+            Filter=png?"PNG image|*.png":"CSV file|*.csv",DefaultExt=extension.Substring(1),
+            RestoreDirectory=true,OverwritePrompt=true
+        }) {
+            if(pick.ShowDialog(Form.ActiveForm)!=DialogResult.OK) throw new OperationCanceledException();
+            if(!String.Equals(Path.GetExtension(pick.FileName),extension,StringComparison.OrdinalIgnoreCase))
+                throw new UserError("Choose a file ending in "+extension+".");
+            try { File.WriteAllBytes(pick.FileName,data); }
+            catch(Exception) { throw new UserError("Couldn’t save the file. Choose a writable folder and try again."); }
+        }
+    }
+
     async void Receive(object sender, CoreWebView2WebMessageReceivedEventArgs e)
     {
         if (closed || e.Source != App.Home || web.Source != App.Home) return;
@@ -83,9 +110,19 @@ sealed class Bridge
             return;
         }
         pending = request;
-        active = new CancellationTokenSource(TimeSpan.FromMinutes(c.action=="add"?5:3));
+        active = new CancellationTokenSource(TimeSpan.FromMinutes(c.action=="add" || c.action=="activate" || c.action=="sessionAdd"?5:3));
         try {
+            if(c.action=="savePng" || c.action=="saveCsv" || c.action=="print") {
+                await Task.Yield(); // WebView2 requires the message callback to return before a modal dialog.
+                if(closed) return;
+                if(c.action=="print") web.ShowPrintUI();
+                else SaveExport(c.action,c.id);
+                Reply(new { request,result=true });
+                return;
+            }
             if(c.action=="locate") {
+                await Task.Yield();
+                if(closed) return;
                 using(var pick=new System.Windows.Forms.OpenFileDialog {
                     Title="Select the official Codex CLI or its npm launcher",
                     Filter="Codex CLI|codex.exe;codex.cmd;codex.ps1",
@@ -97,7 +134,16 @@ sealed class Bridge
                 }
                 c.action="refresh";
             }
-            var result=await profiles.Run(c.action,c.id,active.Token);
+            string folder=null;
+            if(c.action=="launchCli") {
+                await Task.Yield();
+                if(closed) return;
+                using(var pick=new FolderBrowserDialog {Description="Choose a project folder to open in Codex"}) {
+                    if(pick.ShowDialog(Form.ActiveForm)!=DialogResult.OK) throw new OperationCanceledException();
+                    folder=pick.SelectedPath;
+                }
+            }
+            var result=await profiles.Run(c.action,c.id,active.Token,folder);
             Reply(new { request,result });
         }
         catch (UserError ex) { Reply(new { request,error=ex.Message }); }
