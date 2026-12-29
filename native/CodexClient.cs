@@ -45,19 +45,55 @@ sealed class CodexClient : IDisposable
         };
         if(!interactive) start.StandardOutputEncoding = new UTF8Encoding(false);
         if (home!=null) {
-            if (String.IsNullOrWhiteSpace(home) || !Path.IsPathRooted(home) || !Directory.Exists(home))
-                throw new UserError("Could not open the local account folder.");
-            foreach (var key in start.EnvironmentVariables.Keys.Cast<string>().ToArray()) {
-                if (key.StartsWith("CODEX_", StringComparison.OrdinalIgnoreCase) ||
-                    key.StartsWith("OPENAI_", StringComparison.OrdinalIgnoreCase) ||
-                    key.StartsWith("CHATGPT_", StringComparison.OrdinalIgnoreCase))
-                    start.EnvironmentVariables.Remove(key);
-            }
-            start.EnvironmentVariables["CODEX_HOME"] = Path.GetFullPath(home);
+            SetProfile(start,home);
             if(!interactive) start.WorkingDirectory = Path.GetFullPath(home);
             start.Arguments += (interactive?"":" ")+"-c cli_auth_credentials_store=auto";
         }
         return start;
+    }
+
+    static void SetProfile(ProcessStartInfo start,string home)
+    {
+        if(String.IsNullOrWhiteSpace(home) || !Path.IsPathRooted(home) || !Directory.Exists(home))
+            throw new UserError("Could not open the local account folder.");
+        foreach(var key in start.EnvironmentVariables.Keys.Cast<string>().ToArray()) {
+            if(key.StartsWith("CODEX_", StringComparison.OrdinalIgnoreCase) ||
+               key.StartsWith("OPENAI_", StringComparison.OrdinalIgnoreCase) ||
+               key.StartsWith("CHATGPT_", StringComparison.OrdinalIgnoreCase))
+                start.EnvironmentVariables.Remove(key);
+        }
+        start.EnvironmentVariables["CODEX_HOME"]=Path.GetFullPath(home);
+    }
+
+    public Task<ProfileSnapshot> CheckLogin(CancellationToken ct)
+    {
+        return Run(ct, 15, Identity);
+    }
+
+    public static void LaunchDesktop(string home)
+    {
+        var alias=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            @"Microsoft\WindowsApps\OpenAI.Codex_2p2nqsd0c76g0\chatgpt-desktop.exe");
+        if(!File.Exists(alias))
+            throw new UserError("Install or update the ChatGPT desktop app from Microsoft Store and enable its chatgpt-desktop.exe app execution alias.");
+        try {
+            var start=new ProcessStartInfo(alias) { UseShellExecute=false, WorkingDirectory=Path.GetDirectoryName(alias) };
+            SetProfile(start,home);
+            // Desktop must use the same credential store as the linked CLI home.
+            var config=Path.Combine(home,"config.toml");
+            if(!File.Exists(config)) {
+                using(var file=new FileStream(config,FileMode.CreateNew,FileAccess.Write))
+                using(var writer=new StreamWriter(file)) writer.WriteLine("cli_auth_credentials_store = \"auto\"");
+            }
+            // Desktop builds may otherwise forward this launch to the default window.
+            var data=Path.Combine(home,"Desktop");
+            Directory.CreateDirectory(data);
+            start.EnvironmentVariables["CODEX_ELECTRON_USER_DATA_PATH"]=data;
+            start.Arguments="--user-data-dir=\""+data+"\"";
+            using(var process=Process.Start(start)) {
+                if(process==null) throw new InvalidOperationException();
+            }
+        } catch(Exception) { throw new UserError("Could not open the desktop app. Check the Windows installation and the selected profile folder."); }
     }
 
     public static void LaunchCli(string exe,string home,string folder)
@@ -145,7 +181,7 @@ sealed class CodexClient : IDisposable
             try {
                 if (!initialized) {
                     await Call("initialize", new {
-                        clientInfo = new { name = "tokentally", title = "TokenTally", version = "4.1.1" },
+                        clientInfo = new { name = "tokentally", title = "TokenTally", version = "4.2.0" },
                         capabilities = new { experimentalApi = true }
                     }, stop).ConfigureAwait(false);
                     Send(new { method = "initialized", @params = new {} });

@@ -1,5 +1,10 @@
 # Changelog
 
+## 4.2.0
+
+- Open linked profiles in separate desktop windows without restarting the default app. This experimental feature requires the Microsoft Store desktop app. Verify the account shown before working.
+- Check the selected identity before launch. Keep the optional terminal action in the profile menu.
+
 ## 4.1.1
 
 - Match the Windows 11 title bar and startup background to the selected theme.

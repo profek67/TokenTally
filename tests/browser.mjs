@@ -28,6 +28,10 @@ try {
         }
         if(action==='print'){window.printed=true;return setTimeout(()=>listener({data:{request,result:true}}),10)}
         if(action==='launchCli'){window.launched=id;return setTimeout(()=>listener({data:{request,result:true}}),10)}
+        if(action==='launchDesktop'){
+          window.desktop=id
+          return setTimeout(()=>listener({data:{request,result:true,error:window.desktopError}}),20)
+        }
         if(action==='savePng'){window.png=id.slice(0,8);return setTimeout(()=>listener({data:{request,result:true}}),10)}
         if(action==='sessions'||action==='sessionAdd')return setTimeout(()=>listener({data:{request,result:[{id:'current',label:'sam@example.com · Personal',kind:'Personal',active:true},{id:'second',label:'sam@example.com · Atlas',kind:'Work'}]}}),window.delay||20)
         if(action==='activate'){window.activated=id}
@@ -54,7 +58,12 @@ try {
   await page.keyboard.press('Control+Shift+s')
   await page.click('dialog [data-open="1"]')
   assert.match(await page.innerText('dialog'),/alex@example/)
-  await page.click('#close')
+  assert.match(await page.innerText('dialog'),/separate history/)
+  assert.equal(await page.evaluate(()=>window.desktop),undefined)
+  await page.click('[data-desktop]')
+  await page.waitForSelector('dialog[open]',{state:'hidden'})
+  assert.equal(await page.evaluate(()=>window.desktop),'alex')
+  assert.equal(await page.evaluate(()=>window.launched),undefined)
   await page.locator('.bar').last().click()
   assert.equal(await page.locator('dialog .compare').count(),3)
   await page.click('#close')
@@ -109,7 +118,13 @@ try {
   assert.equal(await page.locator('#results tbody tr').count(),1)
   await page.click('#results [data-open]')
   assert.match(await page.innerText('dialog'),/jane@example/)
-  await page.click('#close')
+  await page.evaluate(()=>window.desktopError='Desktop app unavailable')
+  await page.click('[data-desktop]')
+  await page.waitForSelector('dialog [role=alert]')
+  assert.equal(await page.evaluate(()=>window.desktop),'jane')
+  assert.equal(await page.locator('dialog #choose').count(),0)
+  await page.click('#cancel')
+  await page.evaluate(()=>delete window.desktopError)
   await page.fill('#search','')
   await page.selectOption('#order','default')
   await page.click('#sessions')
@@ -154,7 +169,10 @@ try {
   await page.click('#sessions')
   await page.waitForSelector('dialog[open] [data-session]')
   assert.doesNotMatch(await page.innerText('dialog'),/@example|Atlas/)
-  await page.click('#close')
+  await page.click('dialog [data-open="2"]')
+  assert.doesNotMatch(await page.innerText('dialog'),/@example|Studio/)
+  await page.click('#cancel')
+  assert.equal(await page.evaluate(()=>window.desktop),'jane')
   await page.click('#add')
   await page.waitForSelector('dialog[open]')
   await page.click('[data-workspace="1"]')

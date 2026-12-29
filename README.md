@@ -29,8 +29,10 @@ Open **Settings** from the top bar or press **Ctrl+,**. Themes apply immediately
 |---|---|---|
 | Inspect one account | **All profiles** or click a row | Filters Overview, Analytics, Records and Wrapped. Your CLI sign-in stays unchanged. |
 | Change the active workspace | **Switch Codex** on Overview or Profiles, or **Ctrl+Shift+S** from any tab | Shows the choices offered by your CLI. Confirm before switching. Restart existing Codex sessions to pick up changes. |
-| Work under a different linked account | **Open Codex** under a linked profile on Overview or Profiles | Pick a project folder to launch a separate terminal under that linked profile. Its Codex settings and history are separate. |
+| Work under a different linked account | **Open Codex** under a linked profile on Overview or Profiles | Confirm to open that profile in its own desktop window. Check the displayed account before working. |
 | Rename, recolor or remove a profile | **…** on the row | Removing This PC leaves Codex signed in. Removing an added profile signs out its separate connection. |
+
+**Desktop windows are experimental.** Use the Microsoft Store ChatGPT desktop app with the chatgpt-desktop.exe alias enabled. TokenTally checks that the linked login matches, then launches the Windows app with a separate Codex home and desktop data directory. Your usual window stays open. Switch back with Alt+Tab. Each profile has its own history, settings and project list. The desktop app may ask you to sign in or open Codex mode. If it shows another account, close that window and verify the link. Desktop updates may change this behavior. An optional terminal launcher remains in the profile menu.
 
 The **This PC** row changes with the active CLI login. Its previous count leaves the total unless separately connected. Previously observed daily history is retained locally for when you return. Global switching across multiple logins is offered only on CLI versions that report support. Workspace selection uses experimental Codex features.
 

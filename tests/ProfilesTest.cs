@@ -35,6 +35,9 @@ sealed class CodexClient : IDisposable
     public static bool FailUsage;
     public static int Switches;
     public static string LaunchHome,LaunchFolder;
+    public Task<ProfileSnapshot> CheckLogin(CancellationToken ct) { return Read(ct); }
+    public static string DesktopHome;
+    public static void LaunchDesktop(string home) { DesktopHome=home; }
     public static void LaunchCli(string exe,string home,string folder)
     {
         LaunchHome=home;
@@ -198,10 +201,21 @@ class ProfilesTest
             CodexClient.Other=User("pat",100,"Studio","team","studio");
             var store=new Profiles(root);
             foreach(var invalid in new[]{"pc","..",Guid.NewGuid().ToString("N")}) {
+                try { store.Run("launchDesktop",invalid,CancellationToken.None).GetAwaiter().GetResult(); throw new Exception("Invalid desktop profile accepted"); }
+                catch(UserError) {}
                 try { store.Run("launchCli",invalid,CancellationToken.None,root).GetAwaiter().GetResult(); throw new Exception("Invalid launch accepted"); }
                 catch(UserError) {}
             }
             Check(CodexClient.LaunchHome==null,"no CLI launch on unrecognized IDs");
+            var original=CodexClient.Data[alpha];
+            CodexClient.Data[alpha]=User("lee",220,"Renamed","team","wrong");
+            try { store.Run("launchDesktop",alpha,CancellationToken.None).GetAwaiter().GetResult(); throw new Exception("Mismatched workspace opened"); }
+            catch(UserError) {}
+            Check(CodexClient.DesktopHome==null,"desktop rejects mismatched identities");
+            CodexClient.Data[alpha]=original;
+            store.Run("launchDesktop",alpha,CancellationToken.None).GetAwaiter().GetResult();
+            Check(CodexClient.DesktopHome==Path.Combine(root,"Profiles",alpha),"desktop gets the selected home");
+            Console.WriteLine("PASS desktop profile selection and mismatch guards");
             var launched=store.Run("launchCli",alice,CancellationToken.None,root).GetAwaiter().GetResult();
             Check((bool)launched && CodexClient.LaunchHome==Path.Combine(root,"Profiles",alice) &&
                 CodexClient.LaunchFolder==root,"isolated Codex launch receives selected home and working folder");

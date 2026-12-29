@@ -55,7 +55,8 @@ function close(){
     pending.dismissed=true
     host.postMessage({action:'cancel',request:pending.request})
     dialog.close()
-  }else if(pending&&['activate','add','sessionAdd'].includes(pending.action)){
+  }else if(pending&&['activate','add','sessionAdd','launchDesktop'].includes(pending.action)){
+    pending.cancelRequested=true
     host.postMessage({action:'cancel',request:pending.request})
     content.innerHTML='<p>Canceling…</p>'
   }else dialog.close()
@@ -69,22 +70,33 @@ function send(action,id){
   if(action==='sessions'){
     showNames=!hidden
     switcher(true)
+  }else if(action==='launchDesktop'){
+    modal('Opening Codex',`<div class="busy" role="status">${icon('RefreshCw')}<p>Preparing this account’s desktop window…</p></div>${cancel()}`)
   }else if(['add','activate','sessionAdd'].includes(action)){
     const message={add:'Sign in with ChatGPT and select your account or workspace in the browser. This profile is separate from your Codex CLI login.',activate:'Confirming your new Codex selection. Complete sign-in in your browser if requested.',sessionAdd:'Sign in through the browser to make another account available to the Codex CLI.'}
     modal(action==='add'?'Add profile':'Switch Codex',`<div class="busy" role="status">${icon('RefreshCw')}<p>${message[action]}</p></div>${cancel()}`)
   }
   host.postMessage(pending)
-  if(!['savePng','saveCsv','print','launchCli'].includes(action)&&page!=='Wrapped')render()
+  if(!['savePng','saveCsv','print','launchCli','launchDesktop'].includes(action)&&page!=='Wrapped')render()
 }
 host?.addEventListener('message',({data})=>{
   if(!pending||pending.request!==data.request)return
-  const {action,dismissed}=pending
+  const {action,dismissed,cancelRequested}=pending
   if(action==='add'&&data.workspaces){
     modal('Choose a workspace',`<p>This profile is already connected. Choose another workspace for the same login.</p><div class="choices">${data.workspaces.map((w,i)=>`<button data-workspace="${i}">${esc(w)}</button>`).join('')}</div>${cancel()}`)
     return
   }
   pending=null
   if(dismissed){if(page!=='Wrapped')render();return}
+  if(action==='launchDesktop'){
+    if(data.error&&!cancelRequested){
+      modal('Couldn’t open Codex',`<p role="alert">${esc(data.error)}</p>${button('cancel',null,'Close')}`)
+    }else{
+      dialog.close()
+      if(!data.error)notice('Check the account in Codex before you start.')
+    }
+    return
+  }
   if(['add','activate'].includes(action)||data.error&&['sessionAdd','sessions'].includes(action))dialog.close()
   if(data.error){
     if(['list','refresh'].includes(action))fault=data.error
@@ -130,7 +142,7 @@ function workspaceName(i){
 }
 function switcher(loading=false){
   const linked=rows.map((p,i)=>p.id==='pc'?'':`<button data-open="${i}" ${loading?'disabled':''}>
-    ${who(p,showNames)}<span class="pickAction">Open ${icon('ArrowUpRight')}</span></button>`).join('')
+    ${who(p,showNames)}<span class="pickAction">Open Codex ${icon('ArrowUpRight')}</span></button>`).join('')
   const choices=sessions.map((s,i)=>`<button data-session="${i}" class="${s.active?'current':''}" ${s.disabled||s.active?'disabled':''}>
     <span class="avatar" style="--ink:${s.active?'var(--mint)':'var(--purple)'}">${icon(s.kind==='Personal'?'UserRound':s.kind==='Work'?'BriefcaseBusiness':'Layers')}</span>
     <span class="pickName">${esc(workspaceName(i))}</span>
@@ -141,7 +153,7 @@ function switcher(loading=false){
     <p role="status">${loading?icon('RefreshCw')+' Finding your workspaces…':'New Codex windows will use this workspace.'}</p>
     <div class="choices workspaces" aria-busy="${loading}">${loading?skeleton:choices||'<small>No workspaces available.</small>'}</div>
     ${!loading&&sessions.some(s=>s.canAdd)?button('sessionAdd','Plus','Add a Codex login','plain link'):''}
-    ${linked?`<div class="separate"><h3>Open a separate terminal</h3><p>Use another account and keep your default.</p><div class="choices">${linked}</div></div>`:''}
+    ${linked?`<div class="separate"><h3>Linked accounts</h3><p>Open a Codex window without changing your default.</p><div class="choices">${linked}</div></div>`:''}
   </div>`)
 }
 function confirmSwitch(i){
@@ -195,7 +207,7 @@ function manage(i){
   modal('Manage profile',`<form id="edit"><p>${esc(label(p))}</p>
     <label>Nickname<input name="nickname" maxlength="35" placeholder="Use original name" value="${esc(hidden?'':value.name)}"></label>
     <h3>Profile color</h3><div class="swatches">${colors.map((c,j)=>`<input type="radio" name="color" aria-label="${['Lilac','Mint','Blue','Gold','Rose','Aqua'][j]}" style="--ink:${c}" value="${j}" ${color(p)===c?'checked':''}>`).join('')}</div>
-    ${p.id!=='pc'?`<p><button type="button" data-cli="${i}">${icon('Monitor')}Open Codex</button></p>`:''}
+    ${p.id!=='pc'?`<p><button type="button" data-cli="${i}">${icon('Monitor')}Open Codex in terminal</button></p>`:''}
     <div class="actions"><button class="danger" type="button" data-remove="${i}">Remove</button>${cancel()}${button('save',null,'Save','primary')}</div></form>`)
   $('#edit').onsubmit=e=>{
     e.preventDefault()
@@ -359,7 +371,7 @@ function render(){
   else if(page==='Records')view.innerHTML=records(t,s)
   else {
     view.innerHTML=`<section class="profilePage"><div class="line"><h2>${all.counted} counted · ${all.counted?num(all.total):'—'} tokens</h2>${button('refresh','RefreshCw','Refresh')}</div>
-    <p>Choose a profile to filter usage. Open Codex starts a separate terminal.</p>
+    <p>Choose a profile to filter usage. Open Codex opens that account in its own desktop window.</p>
     ${rows.length?`<div class="directory"><input id="search" type="search" value="${esc(query)}" aria-label="Search profiles" placeholder="Search profiles"><select id="order" aria-label="Sort profiles"><option value="default">Default order</option><option value="usage">Most tokens</option><option value="name">Name A–Z</option><option value="issues">Errors first</option></select></div><div id="results">${profileResults()}</div>`:'<p>No profiles connected.</p>'}
     ${rows.some(p=>p.id==='pc')?'':button('local','Monitor','Include this PC')}</section>`
     if(rows.length){
@@ -418,9 +430,12 @@ document.addEventListener('click',e=>{
   if(d.cli!=null||d.open!=null){
     if(pending)return notice('Wait for the current sync to finish.')
     const i=Number(d.cli??d.open)
-    modal('Open Codex with this profile?',`<p>Choose a folder to open Codex as ${esc(label(rows[i],b.hasAttribute('data-open')&&b.closest('.picker')?showNames:!hidden))}. This opens a separate terminal. Your default workspace stays the same.</p><div class="actions">${cancel()}<button class="primary" data-launch="${i}">Choose folder</button></div>`)
+    const name=esc(label(rows[i],b.closest('.picker')?showNames:!hidden))
+    if(d.open!=null)return modal('Open Codex?',`<p><b>${name}</b> will open in its own desktop window with separate history and settings. Your default workspace stays the same.</p><p>Check the account in Codex before you start.</p><div class="actions">${cancel()}<button class="primary" data-desktop="${i}">Open Codex</button></div>`)
+    modal('Open Codex in a terminal?',`<p>Choose a folder to open Codex as ${name}. Your default workspace stays the same.</p><div class="actions">${cancel()}<button class="primary" data-launch="${i}">Choose folder</button></div>`)
     return
   }
+  if(d.desktop!=null)return send('launchDesktop',rows[+d.desktop].id)
   if(d.launch!=null){dialog.close();return send('launchCli',rows[+d.launch].id)}
   if(d.manage!=null)return manage(+d.manage)
   if(d.remove!=null)return remove(+d.remove)

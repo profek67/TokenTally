@@ -285,11 +285,20 @@ sealed class Profiles
             detected=await Task.Run(()=>FindCli(),ct);
             ct.ThrowIfCancellationRequested();
         }
-        if(action=="launchCli") {
-            if(id==Local || !entries.Any(e=>e.id==id && e.data!=null))
+        if(action=="launchCli" || action=="launchDesktop") {
+            var selected=entries.SingleOrDefault(e=>e.id==id);
+            if(id==Local || selected==null || selected.data==null)
                 throw new UserError("Choose a connected profile added through TokenTally.");
             ct.ThrowIfCancellationRequested();
-            CodexClient.LaunchCli(Executable(),Home(id),folder);
+            if(action=="launchDesktop") {
+                var home=Home(id);
+                using(var client=new CodexClient(Executable(),home)) {
+                    if(!Same(selected.data,await client.CheckLogin(ct)))
+                        throw new UserError("This login no longer matches the linked profile. Refresh and check the account before opening it.");
+                }
+                ct.ThrowIfCancellationRequested();
+                CodexClient.LaunchDesktop(home);
+            } else CodexClient.LaunchCli(Executable(),Home(id),folder);
             return true;
         }
         if(action=="sessions" || action=="sessionAdd") {
