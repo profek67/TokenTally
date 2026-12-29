@@ -43,9 +43,9 @@ sealed class CodexClient : IDisposable
     public Task<CliSession[]> Sessions(bool add,CancellationToken ct) {
         if(key!="pc") throw new Exception("Wrong Codex session");
         return Task.FromResult(new[]{
-            new CliSession {session="private-login",user="private-user",label="Old",account="old",active=true,canAdd=true},
-            new CliSession {session="other-login",label="New",account="new"},
-            new CliSession {session="blocked-login",label="Blocked",account="blocked",disabled=true}
+            new CliSession {session="private-login",user="private-user",label="Old",account="old",active=true,canAdd=true,workspaceKind="personal"},
+            new CliSession {session="other-login",label="New",account="new",workspaceKind="workspace"},
+            new CliSession {session="blocked-login",label="Blocked",account="blocked",disabled=true,workspaceKind="private-user"}
         });
     }
     public Task<ProfileSnapshot> Activate(CliSession choice,CancellationToken ct) {
@@ -81,6 +81,7 @@ class ProfilesTest
         public string id { get; set; }
         public string key { get; set; }
         public string label { get; set; }
+        public string kind { get; set; }
         public Daily[] days { get; set; }
         public string tokens { get; set; }
         public string error { get; set; }
@@ -219,6 +220,8 @@ class ProfilesTest
             catch(UserError) {}
             Run("sessions",null,store);
             var choices=Run("sessionAdd",null,store);
+            Check(choices.Select(c=>c.kind).SequenceEqual(new[]{"Personal","Work","Workspace"}),"workspace labels are privacy-safe");
+            Check(new CliSession().kind=="Workspace","unknown workspace has a generic label");
             Check(CodexClient.Switches==0,"listing never switches");
             foreach(var invalid in new[]{"other-login",choices[0].id,choices[2].id}) {
                 try { Run("activate",invalid,store); throw new Exception("Invalid switch accepted"); }

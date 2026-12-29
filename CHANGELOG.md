@@ -1,5 +1,10 @@
 # Changelog
 
+## 4.1.1
+
+- Match the Windows 11 title bar and startup background to the selected theme.
+- Identify Personal and Work workspaces in privacy mode, reveal names for one visit, and see which workspace is current. The picker keeps its layout while loading and respects reduced motion.
+
 ## 4.1.0
 
 - Switch Codex from Overview, Profiles or Ctrl+Shift+S. Open a linked account directly from its row.

@@ -11,7 +11,7 @@ using Microsoft.Web.WebView2.WinForms;
 
 [assembly: AssemblyTitle("TokenTally")]
 [assembly: AssemblyProduct("TokenTally")]
-[assembly: AssemblyVersion("4.1.0.0")]
+[assembly: AssemblyVersion("4.1.1.0")]
 
 static class App
 {
@@ -49,6 +49,22 @@ static class App
         }
     }
 
+    static readonly string ThemeFile = Path.Combine(Root, "window-theme.txt");
+
+    static void ApplyTheme(Form window, bool light)
+    {
+        window.BackColor = light ? Color.FromArgb(247,248,252) : Color.FromArgb(16,17,24);
+        if (SystemInformation.HighContrast) return;
+        int dark = light ? 0 : 1;
+        if (DwmSetWindowAttribute(window.Handle, 20, ref dark, sizeof(int)) != 0)
+            DwmSetWindowAttribute(window.Handle, 19, ref dark, sizeof(int));
+        // Windows 11 caption and text colors. Older versions keep the system caption.
+        int caption = ColorTranslator.ToWin32(window.BackColor);
+        int text = ColorTranslator.ToWin32(light ? Color.FromArgb(25,27,42) : Color.FromArgb(244,245,252));
+        DwmSetWindowAttribute(window.Handle, 35, ref caption, sizeof(int));
+        DwmSetWindowAttribute(window.Handle, 36, ref text, sizeof(int));
+    }
+
     static void Run()
     {
         AppDomain.CurrentDomain.AssemblyResolve += (s, e) => {
@@ -68,9 +84,11 @@ static class App
             window.Size = new Size(Math.Min(bounds.Width, (int)(1200 * scale)), Math.Min(bounds.Height, (int)(820 * scale)));
             window.Location = new Point(bounds.Left + (bounds.Width - window.Width) / 2, bounds.Top + (bounds.Height - window.Height) / 2);
         }
-        int darkTitle = 1;
-        if (DwmSetWindowAttribute(window.Handle, 20, ref darkTitle, sizeof(int)) != 0)
-            DwmSetWindowAttribute(window.Handle, 19, ref darkTitle, sizeof(int));
+        bool light = false;
+        try { light = File.Exists(ThemeFile) && File.ReadAllText(ThemeFile) == "light"; }
+        catch (IOException) { }
+        catch (UnauthorizedAccessException) { }
+        ApplyTheme(window, light);
         window.Shown += Start;
 #if SMOKE
         Application.Run(window);
@@ -136,22 +154,32 @@ static class App
         }
     }
 
-    sealed class TrayMessage
+    sealed class WindowMessage
     {
         public string action { get; set; }
+        public string theme { get; set; }
         public string total { get; set; }
         public string alert { get; set; }
     }
 
-    static void UpdateTray(CoreWebView2 web, CoreWebView2WebMessageReceivedEventArgs e)
+    static void UpdateWindow(Form window, WebView2 view, CoreWebView2WebMessageReceivedEventArgs e)
     {
-        if (tray == null || e.Source != Home || web.Source != Home) return;
+        if (window.IsDisposed || e.Source != Home || view.CoreWebView2.Source != Home) return;
         var json = e.WebMessageAsJson;
         if (json.Length > 2048) return;
-        TrayMessage info;
-        try { info = new JavaScriptSerializer().Deserialize<TrayMessage>(json); }
+        WindowMessage info;
+        try { info = new JavaScriptSerializer().Deserialize<WindowMessage>(json); }
         catch (Exception) { return; }
-        if (info == null || info.action != "tray") return;
+        if (info == null) return;
+        if (info.action == "theme" && (info.theme == "light" || info.theme == "dark")) {
+            ApplyTheme(window, info.theme == "light");
+            view.DefaultBackgroundColor = window.BackColor;
+            try { File.WriteAllText(ThemeFile, info.theme); }
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
+            return;
+        }
+        if (tray == null || info.action != "tray") return;
         if (!String.IsNullOrEmpty(info.total) && info.total.Length <= 35)
             tray.Text = "TokenTally · " + info.total + " tokens";
         if (!String.IsNullOrWhiteSpace(info.alert) && info.alert.Length <= 240)
@@ -194,7 +222,7 @@ static class App
                     : env.CreateWebResourceResponse(null, 403, "Offline", "");
             };
             var bridge = new Bridge(web, Root);
-            web.WebMessageReceived += (s,e) => UpdateTray(web,e);
+            web.WebMessageReceived += (s,e) => UpdateWindow(window,view,e);
             window.FormClosing += (s, e) => bridge.Close();
             web.Navigate(Home);
             view.Focus();

@@ -145,7 +145,7 @@ sealed class CodexClient : IDisposable
             try {
                 if (!initialized) {
                     await Call("initialize", new {
-                        clientInfo = new { name = "tokentally", title = "TokenTally", version = "4.1.0" },
+                        clientInfo = new { name = "tokentally", title = "TokenTally", version = "4.1.1" },
                         capabilities = new { experimentalApi = true }
                     }, stop).ConfigureAwait(false);
                     Send(new { method = "initialized", @params = new {} });
@@ -260,9 +260,10 @@ sealed class CodexClient : IDisposable
                 foreach(var w in workspaces.OfType<Json>()) {
                     var account=Get(w,"accountId") as string;
                     if(String.IsNullOrEmpty(account) || Equals(Get(w,"isDeactivated"),true)) continue;
-                    var label=Equals(Get(w,"kind"),"personal")?"Personal":Get(w,"name") as string;
+                    var kind=Get(w,"kind") as string;
+                    var label=kind=="personal"?"Personal":Get(w,"name") as string;
                     choices.Add(new CliSession {
-                        session=saved,account=account,user=Get(session,"userId") as string,
+                        session=saved,account=account,user=Get(session,"userId") as string,workspaceKind=kind,
                         label=name+" · "+(String.IsNullOrWhiteSpace(label)?"Workspace "+(choices.Count+1):label),
                         active=active && Equals(account,Get(session,"selectedWorkspaceAccountId")),
                         disabled=!active && !multi,canAdd=multi

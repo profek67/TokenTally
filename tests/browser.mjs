@@ -20,6 +20,7 @@ try {
     window.chrome.webview={
       addEventListener(t,fn){listener=fn},
       postMessage({action,request,id}){
+        if(action==='theme'){window.frameTheme=arguments[0].theme;return}
         if(action==='tray'){
           window.trayTotal=arguments[0].total
           if(arguments[0].alert)window.lastAlert=arguments[0].alert
@@ -28,7 +29,7 @@ try {
         if(action==='print'){window.printed=true;return setTimeout(()=>listener({data:{request,result:true}}),10)}
         if(action==='launchCli'){window.launched=id;return setTimeout(()=>listener({data:{request,result:true}}),10)}
         if(action==='savePng'){window.png=id.slice(0,8);return setTimeout(()=>listener({data:{request,result:true}}),10)}
-        if(action==='sessions'||action==='sessionAdd')return setTimeout(()=>listener({data:{request,result:[{id:'current',label:'Active',active:true,canAdd:true},{id:'second',label:'Second account',canAdd:true}]}}),20)
+        if(action==='sessions'||action==='sessionAdd')return setTimeout(()=>listener({data:{request,result:[{id:'current',label:'sam@example.com · Personal',kind:'Personal',active:true},{id:'second',label:'sam@example.com · Atlas',kind:'Work'}]}}),window.delay||20)
         if(action==='activate'){window.activated=id}
         if(action==='saveCsv'){window.report=atob(id);return setTimeout(()=>listener({data:{request,result:true}}),10)}
         if(action==='add')return setTimeout(()=>listener({data:{request,workspaces:['Design & Research','Studio']}}),20)
@@ -130,6 +131,30 @@ try {
   await page.click('#privacy')
   assert.doesNotMatch(await page.innerText('main'),/Studio/)
   assert.doesNotMatch(await page.innerHTML('main'),/@example/)
+  await page.evaluate(()=>window.delay=1200)
+  await page.click('#sessions')
+  await page.waitForSelector('.placeholder')
+  await page.locator('dialog').screenshot({path:'build/loading.png'})
+  await page.click('#close')
+  await page.waitForSelector('#sessions:enabled')
+  assert.equal(await page.locator('dialog[open]').count(),0)
+  await page.evaluate(()=>window.delay=20)
+  await page.click('#sessions')
+  await page.waitForSelector('[data-session]')
+  assert.doesNotMatch(await page.innerText('dialog'),/@example|Atlas|Session 1/)
+  assert.match(await page.innerText('[data-session="0"]'),/Personal/)
+  assert.match(await page.innerText('[data-session="1"]'),/Work/)
+  await page.waitForTimeout(220)
+  await page.locator('dialog').screenshot({path:'build/picker.png'})
+  await page.click('#reveal')
+  assert.match(await page.innerText('dialog'),/Atlas/)
+  await page.click('[data-session="1"]')
+  await page.click('#backPicker')
+  await page.click('#close')
+  await page.click('#sessions')
+  await page.waitForSelector('dialog[open] [data-session]')
+  assert.doesNotMatch(await page.innerText('dialog'),/@example|Atlas/)
+  await page.click('#close')
   await page.click('#add')
   await page.waitForSelector('dialog[open]')
   await page.click('[data-workspace="1"]')
@@ -159,7 +184,11 @@ try {
     await page.setViewportSize({width,height:720})
     assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth&&document.querySelector('nav').getBoundingClientRect().right<=document.querySelector('.tools').getBoundingClientRect().left))
   }
+  await page.check('[value=system]')
+  await page.emulateMedia({colorScheme:'dark'})
+  await page.waitForFunction(()=>window.frameTheme==='dark')
   await page.check('[value=light]')
+  assert.equal(await page.evaluate(()=>window.frameTheme),'light')
   await page.waitForTimeout(200)
   await page.screenshot({path:'build/preferences.png',fullPage:true})
   await page.keyboard.press('Escape')

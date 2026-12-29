@@ -11,7 +11,8 @@ using System.Web.Script.Serialization;
 
 sealed class CliSession
 {
-    public string session,account,user,label;
+    public string session,account,user,label,workspaceKind;
+    public string kind { get { return workspaceKind=="personal"?"Personal":workspaceKind=="workspace"?"Work":"Workspace"; } }
     public bool active,disabled,canAdd;
 }
 
@@ -298,7 +299,7 @@ sealed class Profiles
             using(var client=new CodexClient(Executable(),null)) {
                 var choices=await client.Sessions(action=="sessionAdd",ct);
                 foreach(var choice in choices) sessions.Add(Guid.NewGuid().ToString("N"),choice);
-                return sessions.Select(pair=>new {id=pair.Key,pair.Value.label,pair.Value.active,pair.Value.disabled,pair.Value.canAdd}).ToArray();
+                return sessions.Select(pair=>new {id=pair.Key,pair.Value.label,pair.Value.kind,pair.Value.active,pair.Value.disabled,pair.Value.canAdd}).ToArray();
             }
         } else if(action=="activate") {
             CliSession choice;

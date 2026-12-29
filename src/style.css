@@ -277,3 +277,32 @@ section{break-inside:avoid}
 
 .bar:focus-visible,.cells button:focus-visible{position:relative;z-index:1}
 @media print{.heat,.plot,progress,.compare{print-color-adjust:exact} .analysis .segments{display:flex}.analysis .segments button:not([aria-pressed=true]){display:none}}
+dialog:has(.picker){width:min(520px,94vw)}
+.picker h3{margin:0}
+.pickHeader,.pickAction,.picker p,.busy{display:flex;align-items:center;gap:7px}
+.pickHeader{justify-content:space-between;min-height:28px}
+.picker p{font-size:14px;margin:4px 0 14px}
+.picker p svg,.busy svg{color:var(--purple);flex:none;width:16px;height:16px;animation:rotate 1.2s linear infinite}
+.picker .choices button,.placeholder{padding:11px 14px;min-height:64px;border-radius:12px;gap:12px}
+.pickName{flex:1;font-size:15px;min-width:0}
+.pickAction{color:var(--purple);font-size:13px;flex:none;gap:5px}
+.pickAction svg{width:15px;height:15px}
+.picker .current{opacity:1;border-color:color-mix(in srgb,var(--mint) 38%,var(--line));background:color-mix(in srgb,var(--mint) 6%,var(--panel))}
+.current .pickAction{color:var(--mint)}
+#sessionAdd{margin-top:15px}
+.separate{border-top:1px solid var(--line);margin-top:22px;padding-top:21px}
+.placeholder{display:flex;align-items:center;border:1px solid var(--line)}
+.placeholder>*{height:11px;border-radius:6px;background:var(--fill)}
+.placeholder i{width:38px;height:38px;border-radius:50%}
+.placeholder b{width:34%}
+.placeholder + .placeholder b{width:23%}
+.placeholder span{margin-left:auto;width:16%}
+@media(prefers-reduced-motion:no-preference){
+.placeholder>*{animation:softPulse 1.5s ease-in-out infinite alternate}
+.placeholder+.placeholder>*{animation-delay:.18s}
+.workspaces[aria-busy=false]{animation:showChoices .18s ease-out}
+dialog:has(.workspaces[aria-busy=true]){animation:showChoices .16s ease-out}
+}
+@keyframes softPulse{from{opacity:.4}to{opacity:1}}
+@keyframes showChoices{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:translateY(0)}}
+@media(prefers-reduced-motion:reduce){.picker p svg,.busy svg{animation:none}}

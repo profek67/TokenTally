@@ -1,9 +1,9 @@
-import {createElement, LayoutDashboard,ChartNoAxesCombined,UsersRound,Trophy,Sparkles,Settings2,Eye,EyeOff,Plus,RefreshCw,Copy,Info,Ellipsis,ChevronDown,Check,X,Monitor,ArrowLeftRight,Download,Printer,Flame,CalendarDays,Mountain,Coins,Target,Trash2,TrendingUp,ArrowUpRight,Palette,Sun,Moon,Clock3,TriangleAlert,Layers,Medal} from 'lucide'
+import {createElement, UserRound,BriefcaseBusiness,LayoutDashboard,ChartNoAxesCombined,UsersRound,Trophy,Sparkles,Settings2,Eye,EyeOff,Plus,RefreshCw,Copy,Info,Ellipsis,ChevronDown,Check,X,Monitor,ArrowLeftRight,Download,Printer,Flame,CalendarDays,Mountain,Coins,Target,Trash2,TrendingUp,ArrowUpRight,Palette,Sun,Moon,Clock3,TriangleAlert,Layers,Medal} from 'lucide'
 import {totals,summary,groupDays,csv,trend} from './stats.js'
 import {wrapped} from './wrapped.js'
 
 const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)]
-const icons={LayoutDashboard,ChartNoAxesCombined,UsersRound,Trophy,Sparkles,Settings2,Eye,EyeOff,Plus,RefreshCw,Copy,Info,Ellipsis,ChevronDown,Check,X,Monitor,ArrowLeftRight,Download,Printer,Flame,CalendarDays,Mountain,Coins,Target,Trash2,TrendingUp,ArrowUpRight,Palette,Sun,Moon,Clock3,TriangleAlert,Layers,Medal,close:X}
+const icons={UserRound,BriefcaseBusiness,LayoutDashboard,ChartNoAxesCombined,UsersRound,Trophy,Sparkles,Settings2,Eye,EyeOff,Plus,RefreshCw,Copy,Info,Ellipsis,ChevronDown,Check,X,Monitor,ArrowLeftRight,Download,Printer,Flame,CalendarDays,Mountain,Coins,Target,Trash2,TrendingUp,ArrowUpRight,Palette,Sun,Moon,Clock3,TriangleAlert,Layers,Medal,close:X}
 const icon=i=>`<i data-i="${i}"></i>`
 function draw(){
   for(const n of $$('[data-i]')){
@@ -26,10 +26,15 @@ let hidden=localStorage.private==='on'
 const prefs=JSON.parse(localStorage.getItem('settings4')||'{}')
 const key=p=>p.key||p.id
 const profile=p=>prefs[key(p)]||{}
-const label=p=>hidden||!p.email?(p.id==='pc'?'This PC':'Profile '+(rows.indexOf(p)+1)):profile(p).name||p.email
+const label=(p,visible=!hidden)=>!visible||!p.email?(p.id==='pc'?'This PC':'Profile '+(rows.indexOf(p)+1)):profile(p).name||p.email
 const color=p=>colors[profile(p).color??(rows.indexOf(p)%colors.length)]
 const media=matchMedia('(prefers-color-scheme: light)')
-function theme(){document.documentElement.dataset.theme=prefs.theme==='system'?(media.matches?'light':'dark'):prefs.theme||'dark'}
+function theme(){
+  const mode=prefs.theme==='system'?(media.matches?'light':'dark'):prefs.theme||'dark'
+  if(document.documentElement.dataset.theme===mode)return
+  document.documentElement.dataset.theme=mode
+  host?.postMessage({action:'theme',theme:mode})
+}
 media.onchange=theme
 theme()
 function save(){localStorage.setItem('settings4',JSON.stringify(prefs));theme();dialog.close();render()}
@@ -46,7 +51,11 @@ const button=(id,i,title,style='')=>`<button id="${id}" class="${style}">${i?ico
 const tool=(id,i,title)=>`<button class="icon" id="${id}" aria-label="${title}" title="${title}">${icon(i)}</button>`
 const cancel=()=>button('cancel',null,'Cancel')
 function close(){
-  if(pending&&['activate','add','sessionAdd'].includes(pending.action)){
+  if(pending?.action==='sessions'){
+    pending.dismissed=true
+    host.postMessage({action:'cancel',request:pending.request})
+    dialog.close()
+  }else if(pending&&['activate','add','sessionAdd'].includes(pending.action)){
     host.postMessage({action:'cancel',request:pending.request})
     content.innerHTML='<p>Canceling…</p>'
   }else dialog.close()
@@ -57,22 +66,26 @@ function send(action,id){
   if(!host){notice('Open TokenTally.exe to use this action.');return}
   if(pending){notice('Please wait for this update to finish.');return}
   pending={action,id,request:++counter}
-  if(['add','activate','sessionAdd','sessions'].includes(action)){
-    const message={add:'Sign in with ChatGPT and select your account or workspace in the browser. This profile is separate from your Codex CLI login.',activate:'Confirming your new Codex selection. Complete sign-in in your browser if requested.',sessions:'Checking the sign-ins available to Codex on this PC…',sessionAdd:'Sign in through the browser to make another account available to the Codex CLI.'}
-    modal(action==='add'?'Add profile':'Switch Codex',`<progress aria-label="Working"></progress><p>${message[action]}</p>${action==='sessions'?'':cancel()}`)
+  if(action==='sessions'){
+    showNames=!hidden
+    switcher(true)
+  }else if(['add','activate','sessionAdd'].includes(action)){
+    const message={add:'Sign in with ChatGPT and select your account or workspace in the browser. This profile is separate from your Codex CLI login.',activate:'Confirming your new Codex selection. Complete sign-in in your browser if requested.',sessionAdd:'Sign in through the browser to make another account available to the Codex CLI.'}
+    modal(action==='add'?'Add profile':'Switch Codex',`<div class="busy" role="status">${icon('RefreshCw')}<p>${message[action]}</p></div>${cancel()}`)
   }
   host.postMessage(pending)
   if(!['savePng','saveCsv','print','launchCli'].includes(action)&&page!=='Wrapped')render()
 }
 host?.addEventListener('message',({data})=>{
   if(!pending||pending.request!==data.request)return
-  const {action}=pending
+  const {action,dismissed}=pending
   if(action==='add'&&data.workspaces){
     modal('Choose a workspace',`<p>This profile is already connected. Choose another workspace for the same login.</p><div class="choices">${data.workspaces.map((w,i)=>`<button data-workspace="${i}">${esc(w)}</button>`).join('')}</div>${cancel()}`)
     return
   }
   pending=null
-  if(['add','activate','sessionAdd','sessions'].includes(action))dialog.close()
+  if(dismissed){if(page!=='Wrapped')render();return}
+  if(['add','activate'].includes(action)||data.error&&['sessionAdd','sessions'].includes(action))dialog.close()
   if(data.error){
     if(['list','refresh'].includes(action))fault=data.error
     else if(!data.error.includes('canceled'))modal('Couldn’t finish',`<p role="alert">${esc(data.error)}</p>${button('choose','Monitor','Locate Codex')}`)
@@ -107,16 +120,34 @@ function tray(){
   if(alerts.length){localStorage.settings4=JSON.stringify(prefs);notice(alerts.join(' '))}
   host?.postMessage({action:'tray',total:t.counted?num(t.total):'Unavailable',alert:alerts.join(' ')})
 }
-function switcher(){
-  const linked=rows.map((p,i)=>p.id==='pc'?'':`<button data-open="${i}">${who(p)}${icon('ArrowUpRight')}</button>`).join('')
-  modal('Switch Codex',`<p>Choose the default workspace for new Codex sessions. You’ll confirm before switching.</p>
-    <div class="choices">${sessions.map((s,i)=>`<button data-session="${i}" ${s.disabled||s.active?'disabled':''}>${icon(s.active?'Check':'ArrowLeftRight')}${esc(hidden?'Session '+(i+1):s.label)}${s.active?' · Active':s.disabled?' · Unavailable':''}</button>`).join('')}</div>
-    ${sessions.some(s=>s.canAdd)?'<p>Sign in here once for any missing account.</p>'+button('sessionAdd','Plus','Sign in to Codex'):'<p>This CLI supports switching within one login.</p>'}${linked?`<h3>Open another account</h3><p>Launch a separate terminal without changing your default.</p><div class="choices">${linked}</div>`:''}`)
+let showNames=false
+function workspaceName(i){
+  const s=sessions[i]
+  if(showNames)return s.label
+  const kind=s.kind||'Workspace'
+  const same=sessions.filter(w=>(w.kind||'Workspace')===kind)
+  return same.length>1?kind+' '+(same.indexOf(s)+1):kind
+}
+function switcher(loading=false){
+  const linked=rows.map((p,i)=>p.id==='pc'?'':`<button data-open="${i}" ${loading?'disabled':''}>
+    ${who(p,showNames)}<span class="pickAction">Open ${icon('ArrowUpRight')}</span></button>`).join('')
+  const choices=sessions.map((s,i)=>`<button data-session="${i}" class="${s.active?'current':''}" ${s.disabled||s.active?'disabled':''}>
+    <span class="avatar" style="--ink:${s.active?'var(--mint)':'var(--purple)'}">${icon(s.kind==='Personal'?'UserRound':s.kind==='Work'?'BriefcaseBusiness':'Layers')}</span>
+    <span class="pickName">${esc(workspaceName(i))}</span>
+    <span class="pickAction">${s.active?icon('Check')+' Current':s.disabled?'Unavailable':'Switch '+icon('ArrowLeftRight')}</span></button>`).join('')
+  const skeleton='<div class="placeholder" aria-hidden="true"><i></i><b></b><span></span></div>'.repeat(2)
+  modal('Switch Codex',`<div class="picker">
+    <div class="pickHeader"><h3>Default workspace</h3>${hidden?`<button class="plain link" id="reveal" ${loading?'disabled':''}>${icon(showNames?'EyeOff':'Eye')}${showNames?'Hide names':'Show names'}</button>`:''}</div>
+    <p role="status">${loading?icon('RefreshCw')+' Finding your workspaces…':'New Codex windows will use this workspace.'}</p>
+    <div class="choices workspaces" aria-busy="${loading}">${loading?skeleton:choices||'<small>No workspaces available.</small>'}</div>
+    ${!loading&&sessions.some(s=>s.canAdd)?button('sessionAdd','Plus','Add a Codex login','plain link'):''}
+    ${linked?`<div class="separate"><h3>Open a separate terminal</h3><p>Use another account and keep your default.</p><div class="choices">${linked}</div></div>`:''}
+  </div>`)
 }
 function confirmSwitch(i){
-  modal('Change the active Codex login?',`<p>Use <b>${esc(hidden?'Session '+(i+1):sessions[i].label)}</b> for new CLI sessions? Restart open Codex sessions to pick up the change.</p>
-  <p>The This PC row follows the new selection. Its old count leaves the total unless separately linked. Other profiles stay connected.</p>
-  <div class="actions">${cancel()}<button class="primary" data-activate="${i}">Switch Codex</button></div>`)
+  modal('Switch default workspace?',`<p>New Codex sessions will use <b>${esc(workspaceName(i))}</b>. Restart any open sessions to use it there too.</p>
+  <p>The <b>This PC</b> count will follow this workspace. Other linked profiles stay connected.</p>
+  <div class="actions"><button id="backPicker">Back</button><button class="primary" data-activate="${i}">Switch workspace</button></div>`)
 }
 function filterModal(){
   modal('View usage',`<p>This only filters TokenTally. To change the active Codex account, open Profiles.</p><div class="choices">
@@ -179,9 +210,10 @@ function remove(i){
   <div class="actions">${cancel()}<button class="danger" data-confirm="${i}">Remove profile</button></div>`)
 }
 
-function who(p){
-  const info=[p.id==='pc'&&label(p)!=='This PC'?'This PC':'',p.plan?.replaceAll('_',' '),hidden?'':p.workspace].filter(Boolean)
-  return `<span class="who"><span class="avatar" style="--ink:${color(p)}">${p.id==='pc'?icon('Monitor'):esc(label(p)[0]?.toUpperCase())}</span><span><bdi>${esc(label(p))}</bdi><small>${esc(info.join(' · '))}</small></span></span>`
+function who(p,visible=!hidden){
+  const name=label(p,visible)
+  const info=[p.id==='pc'&&name!=='This PC'?'This PC':'',p.plan?.replaceAll('_',' '),visible?p.workspace:''].filter(Boolean)
+  return `<span class="who"><span class="avatar" style="--ink:${color(p)}">${p.id==='pc'?icon('Monitor'):esc(name[0]?.toUpperCase())}</span><span><bdi>${esc(name)}</bdi><small>${esc(info.join(' · '))}</small></span></span>`
 }
 function spark(p){
   const history=totals([p]).days
@@ -386,13 +418,15 @@ document.addEventListener('click',e=>{
   if(d.cli!=null||d.open!=null){
     if(pending)return notice('Wait for the current sync to finish.')
     const i=Number(d.cli??d.open)
-    modal('Open Codex with this profile?',`<p>Choose a project folder to open an interactive Codex terminal for ${esc(label(rows[i]))}. It uses this profile’s separate settings and session history. Your default CLI login stays the same.</p><div class="actions">${cancel()}<button class="primary" data-launch="${i}">Choose folder</button></div>`)
+    modal('Open Codex with this profile?',`<p>Choose a folder to open Codex as ${esc(label(rows[i],b.hasAttribute('data-open')&&b.closest('.picker')?showNames:!hidden))}. This opens a separate terminal. Your default workspace stays the same.</p><div class="actions">${cancel()}<button class="primary" data-launch="${i}">Choose folder</button></div>`)
     return
   }
   if(d.launch!=null){dialog.close();return send('launchCli',rows[+d.launch].id)}
   if(d.manage!=null)return manage(+d.manage)
   if(d.remove!=null)return remove(+d.remove)
   if(d.confirm!=null){close();return send('remove',rows[+d.confirm].id)}
+  if(id==='reveal'){showNames=!showNames;switcher();$('#reveal').focus();return}
+  if(id==='backPicker')return switcher()
   if(d.session!=null)return confirmSwitch(+d.session)
   if(d.activate!=null)return send('activate',sessions[+d.activate].id)
   if(d.workspace!=null){
