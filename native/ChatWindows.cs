@@ -4,52 +4,68 @@ using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices;
-using Microsoft.Win32;
 
-// Only the external browser handles the ChatGPT sign-in and chat content.
+static class ProfileLaunch
+{
+    internal static readonly string DesktopAlias=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            @"Microsoft\WindowsApps\OpenAI.Codex_2p2nqsd0c76g0\chatgpt-desktop.exe");
+
+    internal static void SetProfile(ProcessStartInfo start,string home)
+    {
+        if(String.IsNullOrWhiteSpace(home) || !Path.IsPathRooted(home) || !Directory.Exists(home))
+            throw new UserError("Could not open the local account folder.");
+        foreach(var key in start.EnvironmentVariables.Keys.Cast<string>().ToArray()) {
+            if(key.StartsWith("CODEX_", StringComparison.OrdinalIgnoreCase) ||
+               key.StartsWith("OPENAI_", StringComparison.OrdinalIgnoreCase) ||
+               key.StartsWith("CHATGPT_", StringComparison.OrdinalIgnoreCase))
+                start.EnvironmentVariables.Remove(key);
+        }
+        start.EnvironmentVariables["CODEX_HOME"]=Path.GetFullPath(home);
+    }
+
+    internal static void EnsureFolder(string path)
+    {
+        if((Directory.CreateDirectory(path).Attributes & FileAttributes.ReparsePoint)!=0)
+            throw new UserError("Choose a local, unlinked folder for desktop app data.");
+    }
+
+    internal static ProcessStartInfo DesktopStartInfo(string home,string alias)
+    {
+        if(!File.Exists(alias))
+            throw new UserError("Install or update the ChatGPT desktop app from Microsoft Store and enable its chatgpt-desktop.exe app execution alias.");
+        var start=new ProcessStartInfo(alias) { UseShellExecute=false, WorkingDirectory=Path.GetDirectoryName(alias) };
+        SetProfile(start,home);
+        // Desktop must use the same credential store as the linked CLI home.
+        var config=Path.Combine(home,"config.toml");
+        if(!File.Exists(config)) {
+            using(var file=new FileStream(config,FileMode.CreateNew,FileAccess.Write))
+            using(var writer=new StreamWriter(file)) writer.WriteLine("cli_auth_credentials_store = \"auto\"");
+        }
+        // Desktop builds may otherwise forward this launch to the default window.
+        var data=Path.Combine(home,"Desktop");
+        EnsureFolder(data);
+        start.EnvironmentVariables["CODEX_ELECTRON_USER_DATA_PATH"]=data;
+        start.Arguments="--user-data-dir=\""+data+"\"";
+        return start;
+    }
+}
+
 sealed class ChatWindows : IDisposable
 {
     readonly Dictionary<string,Process> windows=new Dictionary<string,Process>();
-    static readonly string[] Browsers={
-        @"Google\Chrome\Application\chrome.exe",
-        @"BraveSoftware\Brave-Browser\Application\brave.exe",
-        @"Microsoft\Edge\Application\msedge.exe"
-    };
 
     [DllImport("user32.dll")] static extern bool IsIconic(IntPtr window);
     [DllImport("user32.dll")] static extern bool ShowWindowAsync(IntPtr window,int action);
     [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr window);
 
-    static void EnsureFolder(string path)
+    internal static ProcessStartInfo StartInfo(string folder,string alias)
     {
-        if((Directory.CreateDirectory(path).Attributes & FileAttributes.ReparsePoint)!=0)
-            throw new UserError("Choose a local, unlinked folder for ChatGPT browser data.");
-    }
-
-    internal static ProcessStartInfo StartInfo(string folder,string[] roots)
-    {
-        EnsureFolder(Path.GetDirectoryName(folder));
-        EnsureFolder(folder);
-        // Keep using the same browser even if another one is installed later.
-        var saved=Browsers.FirstOrDefault(b=>Directory.Exists(Path.Combine(folder,Path.GetFileNameWithoutExtension(b))));
-        foreach(var browser in Browsers) {
-            if(saved!=null && saved!=browser) continue;
-            var exe=roots.Where(Path.IsPathRooted).Select(r=>Path.Combine(r,browser)).FirstOrDefault(File.Exists);
-            if(exe==null) continue;
-            string name=Path.GetFileNameWithoutExtension(browser);
-            string policy=@"\SOFTWARE\Policies\"+(name=="chrome"?@"Google\Chrome":name=="brave"?@"BraveSoftware\Brave":@"Microsoft\Edge");
-            if(Registry.GetValue("HKEY_LOCAL_MACHINE"+policy,"UserDataDir",null)!=null ||
-               Registry.GetValue("HKEY_CURRENT_USER"+policy,"UserDataDir",null)!=null)
-                throw new UserError("Your browser policy controls profile storage. Ask your admin about using separate ChatGPT windows.");
-            var data=Path.Combine(folder,name);
-            EnsureFolder(data);
-            return new ProcessStartInfo(exe) {
-                UseShellExecute=false, WorkingDirectory=Path.GetDirectoryName(exe),
-                Arguments="--user-data-dir=\""+data+"\" --no-first-run --no-default-browser-check --disable-background-mode --app=https://chatgpt.com/"
-            };
-        }
-        throw new UserError(saved==null?"Install Chrome, Brave or Edge for Windows to open ChatGPT.":
-            "Restore "+Path.GetFileName(saved)+" to reopen this profile’s saved ChatGPT window.");
+        ProfileLaunch.EnsureFolder(Path.GetDirectoryName(folder));
+        ProfileLaunch.EnsureFolder(folder);
+        // Keep desktop sign-ins separate from old browser data and linked Codex homes.
+        var home=Path.Combine(folder,"Native");
+        ProfileLaunch.EnsureFolder(home);
+        return ProfileLaunch.DesktopStartInfo(home,alias);
     }
 
     public void Open(string folder)
@@ -69,12 +85,8 @@ sealed class ChatWindows : IDisposable
             process.Dispose();
             windows.Remove(folder);
         }
-        var start=StartInfo(folder,new[]{
-            Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),
-            Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86)
-        });
-        process=Process.Start(start);
-        if(process==null) throw new UserError("The browser did not start. Check your installation.");
+        process=Process.Start(StartInfo(folder,ProfileLaunch.DesktopAlias));
+        if(process==null) throw new UserError("The ChatGPT desktop app did not start. Check its installation.");
         windows[folder]=process;
     }
 

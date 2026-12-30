@@ -97,7 +97,7 @@ host?.addEventListener('message',({data})=>{
     const {id}=chatRequest
     chatRequest=null
     if(data.error)return modal('Couldn’t open ChatGPT',`<p role="alert">${esc(data.error)}</p>${button('cancel',null,'Close')}`)
-    localStorage.setItem('chat:'+id,'1')
+    localStorage.setItem('chatDesktop:'+id,'1')
     return notice('Check your account and workspace in ChatGPT.')
   }
   if(data.trayAction){
@@ -222,12 +222,12 @@ function tray(){
     }})
 }
 let chatRequest=null
-const chatUsed=id=>localStorage.getItem('chat:'+id)==='1'
+const chatUsed=id=>localStorage.getItem('chatDesktop:'+id)==='1'
 function chatPicker(){
   const choices=rows.filter(p=>p.chatKey).map(p=>`<button data-chat-open="${esc(p.chatKey)}">
     ${who(p)}<span class="pickAction">${chatUsed(p.chatKey)?'Open':'Set up'} ${icon('ArrowUpRight')}</span></button>`).join('')
   modal('Switch ChatGPT',`<div class="picker">
-    <p>Each profile opens in its own browser window. Sign in to ChatGPT once per profile and check the account and workspace before chatting. Codex stays as it is.</p>
+    <p>Each profile opens in its own desktop app window. Sign in with the matching account the first time. If Codex opens, choose ChatGPT in the sidebar menu.</p>
     <div class="choices">${choices||'<small>Connect a profile or refresh your accounts to get started.</small>'}</div>
     <div class="actions">${button('chatAdd','Plus','Add profile','plain link')}</div>
   </div>`)
@@ -349,7 +349,7 @@ function manage(i){
 function remove(i){
   const p=rows[i]
   modal('Remove profile?',`<p>Remove ${esc(label(p))} and its saved count from the dashboard? ${p.id==='pc'?'Your Codex CLI stays signed in.':'This signs out of this TokenTally connection.'}</p>
-  ${p.chatKey&&chatUsed(p.chatKey)?'<p>Sign out in the ChatGPT window first if needed. Removing this profile leaves its browser sign-in and data on this PC.</p>':''}
+  ${p.chatKey?'<p>Removing this profile leaves ChatGPT data on this PC. Sign out in ChatGPT first if you want to end the session.</p>':''}
   <div class="actions">${cancel()}<button class="danger" data-confirm="${i}">Remove profile</button></div>`)
 }
 
@@ -772,8 +772,8 @@ document.addEventListener('click',e=>{
     if(!p)return notice('Refresh your profiles and try again.')
     if(chatUsed(d.chat))return openChat(d.chat)
     return modal('Open ChatGPT',`<div class="picker">${who(p)}</div>
-      <p>Sign in to this account in its own browser window. ChatGPT can keep you signed in between visits. Check the workspace after signing in.</p>
-      <p>Your Codex sessions stay open and unchanged.</p>
+      <p>Sign in with this account in the desktop app and check the workspace. If Codex opens, choose ChatGPT in the sidebar menu.</p>
+      <p>Your existing Codex sessions stay open. Browser sign-ins stay in the browser.</p>
       <div class="actions">${cancel()}<button class="primary" data-chat-open="${esc(d.chat)}">Open ChatGPT ${icon('ArrowUpRight')}</button></div>`)
   }
   if(id==='inspect')return inspectCosts()

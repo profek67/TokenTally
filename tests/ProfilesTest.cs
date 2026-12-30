@@ -116,25 +116,27 @@ class ProfilesTest
     {
         if (!ok) throw new Exception("Failed: " + eventName);
     }
-    static void CheckChatBrowser(string folder)
+    static void CheckChatDesktop(string folder)
     {
-        var apps=Path.Combine(root,"Test Browsers");
-        var roots=new[]{apps};
-        var edge=Path.Combine(apps,@"Microsoft\Edge\Application\msedge.exe");
-        var chrome=Path.Combine(apps,@"Google\Chrome\Application\chrome.exe");
-        Directory.CreateDirectory(Path.GetDirectoryName(edge));
-        File.WriteAllBytes(edge,new byte[0]);
-        var first=ChatWindows.StartInfo(folder,roots);
-        Check(!first.UseShellExecute && first.FileName==edge &&
-            first.Arguments.Contains("--user-data-dir=\""+Path.Combine(folder,"msedge")+"\"") &&
-            first.Arguments.Contains("--app=https://chatgpt.com/"),"ChatGPT opens in its dedicated browser folder");
-        Directory.CreateDirectory(Path.GetDirectoryName(chrome));
-        File.WriteAllBytes(chrome,new byte[0]);
-        Check(ChatWindows.StartInfo(folder,roots).FileName==edge,"new browser installation preserves ChatGPT browser choice");
-        File.Delete(edge);
-        try { ChatWindows.StartInfo(folder,roots); throw new Exception("Switched browsers after removal"); }
-        catch(UserError) {}
-        Console.WriteLine("PASS ChatGPT browser arguments, persistent choice and missing browser guard");
+        var alias=Path.Combine(root,"Test Desktop","chatgpt-desktop.exe");
+        var legacy=Directory.CreateDirectory(Path.Combine(folder,"msedge")).FullName;
+        File.WriteAllText(Path.Combine(legacy,"marker"),"unchanged");
+        try { ChatWindows.StartInfo(folder,alias); throw new Exception("Missing desktop app accepted"); }
+        catch(UserError e) { Check(e.Message.Contains("Microsoft Store"),"desktop installation help"); }
+        Directory.CreateDirectory(Path.GetDirectoryName(alias));
+        File.WriteAllBytes(alias,new byte[0]);
+        var first=ChatWindows.StartInfo(folder,alias);
+        var home=Path.Combine(folder,"Native");
+        var data=Path.Combine(home,"Desktop");
+        Check(!first.UseShellExecute && first.FileName==alias && first.Arguments=="--user-data-dir=\""+data+"\"" &&
+            first.EnvironmentVariables["CODEX_HOME"]==home && first.EnvironmentVariables["CODEX_ELECTRON_USER_DATA_PATH"]==data &&
+            Directory.Exists(data),"ChatGPT uses the Windows app and dedicated profile folders");
+        var config=Path.Combine(home,"config.toml");
+        File.WriteAllText(config,"# existing settings");
+        Check(ChatWindows.StartInfo(folder,alias).Arguments==first.Arguments &&
+            File.ReadAllText(config)=="# existing settings" && File.ReadAllText(Path.Combine(legacy,"marker"))=="unchanged",
+            "reopen preserves desktop settings and leaves browser data untouched");
+        Console.WriteLine("PASS ChatGPT desktop launch, persistent profile and missing app guard");
     }
     static void Main()
     {
@@ -188,7 +190,7 @@ class ProfilesTest
             var folders=added.Select(r=>store.ChatFolder(r.chatKey)).ToArray();
             Check(folders.Distinct().Count()==3 && folders.All(f=>Path.GetDirectoryName(f)==Path.Combine(root,"Chat")),
                 "PC and linked profiles get distinct ChatGPT folders");
-            CheckChatBrowser(folders[1]);
+            CheckChatDesktop(folders[1]);
             try { Run("add"); throw new Exception("Duplicate accepted"); }
             catch (UserError ex) { Check(ex.Message.Contains("already included"),"duplicate error"); }
             Check(CodexClient.ManagedLogouts==1 && Run("list").Length==3,"duplicate rollback");
@@ -323,7 +325,7 @@ class ProfilesTest
             Check(linked.Single(r=>r.tokens=="400").days.Length==1,"identical name with different ID stays isolated");
             Console.WriteLine("PASS merged duplicate history, ambiguous workspace guards and quota visibility");
         } finally {
-            foreach(var name in new[]{"Test Browsers","Chat"}) {
+            foreach(var name in new[]{"Test Desktop","Chat"}) {
                 var path=Path.Combine(root,name);
                 if(Directory.Exists(path)) Directory.Delete(path,true);
             }

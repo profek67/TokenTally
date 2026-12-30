@@ -1,5 +1,10 @@
 # Changelog
 
+## 4.6.1
+
+- Open the ChatGPT Windows app from any profile or **Ctrl+Shift+G**. Sign in once per profile in the desktop app. If it opens in Codex mode, choose ChatGPT from the sidebar menu.
+- Keep existing Codex sessions and earlier browser data separate. TokenTally shows installation help if the Windows app is unavailable.
+
 ## 4.6.0
 
 - Switch between ChatGPT browser windows with **Ctrl+Shift+G**, the header chat button or the ChatGPT link on each account. Sign in once per profile while the browser session remains valid.

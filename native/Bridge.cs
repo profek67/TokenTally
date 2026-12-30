@@ -104,7 +104,7 @@ sealed class Bridge
                 chats.Open(profiles.ChatFolder(c.id));
                 Reply(new {request,result=true});
             } catch(UserError ex) { Reply(new {request,error=ex.Message}); }
-            catch(Exception) { Reply(new {request,error="Couldn’t open ChatGPT. Check your browser and local storage."}); }
+            catch(Exception) { Reply(new {request,error="Couldn’t open ChatGPT. Check the desktop app installation and profile folder."}); }
             return;
         }
         if(c.action=="models") {
