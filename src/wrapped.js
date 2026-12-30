@@ -1,4 +1,5 @@
 import {createElement, Copy, Download, ShieldCheck, Check} from 'lucide'
+import {summary} from './stats.js'
 
 const palettes = [
   ['Aurora','#100f26','#a289ff','#6ef1d6','#f7f6ff'],
@@ -6,12 +7,50 @@ const palettes = [
   ['Tide','#061f32','#439aff','#89f8fc','#edfaff'],
   ['Paper','#f4f0e6','#4734bf','#dc5036','#20172b']
 ]
-const styles = ['Orbit','Ripple','Stack']
-let color=0, style=0
+const styles = ['Peaks','Orbit','Ripple','Stack']
+const periods = [['Lifetime',0],['7 days',7],['28 days',28],['All reported',0]]
+let color=0, style=0, period=0
 const fmt = n => n == null ? '—' : n.toLocaleString('en-US')
+const date = value => new Date(value+'T00:00:00Z').toLocaleDateString('en-US',{month:'short',day:'numeric',year:'numeric',timeZone:'UTC'})
 
-function artwork(ctx, style, a, b) {
+// Fold long histories into at most 56 peaks so the print and thumbnail stay legible.
+function peaks(ctx,days,max,[,bg,a,b]){
+  const line=new Path2D()
+  const size=Math.ceil(days.length/56)
+  const width=866/Math.ceil(days.length/size)
+  line.moveTo(-433,0)
+  let previous=0
+  for(let i=0;i<days.length;i+=size){
+    const x=-433+(i/size+.5)*width
+    const y=-280*Math.max(...days.slice(i,i+size).map(d=>d.tokens))/max
+    line.bezierCurveTo(x-width*.5,previous,x-width*.42,y,x,y)
+    previous=y
+  }
+  line.bezierCurveTo(433-width*.15,previous,433,-12,433,0)
+  const ink=ctx.createLinearGradient(0,-205,0,160)
+  ink.addColorStop(0,b)
+  ink.addColorStop(1,a)
+  ctx.strokeStyle=ink
+  ctx.fillStyle=bg
+  ctx.lineWidth=3
+  for(let i=0;i<=32;i++){
+    ctx.save()
+    ctx.translate(80-i*5,44+i*5)
+    ctx.scale(1,1-.8*(i/32)**2)
+    ctx.fill(line)
+    ctx.stroke(line)
+    ctx.restore()
+  }
+}
+
+function artwork(ctx, style, palette, data) {
   ctx.save()
+  if(style===0){
+    peaks(ctx,data.days,data.peak.tokens,palette)
+    ctx.restore()
+    return
+  }
+  const [,,a,b]=palette
   const ink=ctx.createLinearGradient(-200,-130,197,143)
   ink.addColorStop(0,a)
   ink.addColorStop(.55,b)
@@ -22,12 +61,12 @@ function artwork(ctx, style, a, b) {
     const t=i/77
     ctx.save()
     ctx.beginPath()
-    if(style===0){
+    if(style===1){
       const angle=t*Math.PI*2
       ctx.translate(Math.cos(angle)*307,Math.sin(angle)*110)
       ctx.rotate(.53*Math.cos(angle)+.36*Math.sin(2*angle))
       ctx.ellipse(0,0,188,101+26*Math.cos(angle),0,0,Math.PI*2)
-    }else if(style===1){
+    }else if(style===2){
       ctx.moveTo(-620, -140+t*280)
       ctx.bezierCurveTo(-190,450-t*570,31,-570+t*625,284,-28+t*130)
       ctx.bezierCurveTo(476,330-t*308,549,-300,677,-90+t*330)
@@ -44,7 +83,7 @@ function artwork(ctx, style, a, b) {
 }
 
 function paint(canvas,data,palette,style) {
-  const {total,peak,active,streak,counted,range}=data
+  const {total,peak,active,streak,range,coverage,scope,heading}=data
   const [,bg,a,b,fg]=palettes[palette]
   const ctx=canvas.getContext('2d')
   ctx.fillStyle=bg
@@ -74,51 +113,44 @@ function paint(canvas,data,palette,style) {
   ctx.fill(new Path2D('M3 11q-2-1 0-2l15-8a5 5 0 0 1 4 0l15 8q2 1 0 2l-15 8a5 5 0 0 1-4 0Z'))
   ctx.restore()
   type('TokenTally',143,94,45,760)
-  type('Wrapped',1008,94,40,560,330,'right',muted)
-  type('Lifetime tokens',72,222,46,530)
-  type(counted?fmt(total):'—',64,376,155,740,950)
-  type('Work and Codex across '+fmt(counted)+' profile'+(counted===1?'':'s'),72,450,38,490,936,'left',muted)
+  type(period?'Wrapped · '+periods[period][0]:'Wrapped',1008,94,40,560,470,'right',muted)
+  type(heading,72,222,46,530)
+  type(fmt(total),64,376,155,740,950)
+  type(scope,72,450,38,490,936,'left',muted)
   ctx.save()
   ctx.translate(540,729)
-  ctx.scale(1,style===2 ? .75 : .89)
-  artwork(ctx,style,a,b)
+  ctx.scale(1,style===3 ? .75 : .89)
+  artwork(ctx,style,palettes[palette],data)
   ctx.restore()
-  type(range||'No daily history available',72,1033,37,540,936)
+  type(range||'No daily history available',72,1033,37,540,550)
+  type(coverage,1008,1033,32,510,370,'right',muted)
   ctx.fillStyle=fg+'45'
   ctx.fillRect(72,1069,936,2)
-  const stats=[['Peak daily tokens',peak],['Active days',active],['Best streak',streak]]
+  const stats=[[peak?'Peak · '+date(peak.date):'Peak daily tokens',peak?.tokens],['Active days',active],['Best streak',streak]]
   stats.forEach(([label,n],i)=>{
     const x=[72,506,773][i]
     type(fmt(n)+(i===2&&n!=null?(n===1?' day':' days'):''),x,1155,60,700,i?235:390)
-    type(label,x,1206,35,490,330,'left',muted)
+    type(label,x,1206,35,490,i?230:395,'left',muted)
   })
   type('github.com/profek67/TokenTally',72,1300,30,510,936,'left',muted)
 }
 
-export function wrapped({total,peak,active,streak,counted,range,save}) {
+export function wrapped({total,counted,days=[],save}) {
   const view=document.createElement('section')
   view.className='wrapped'
   view.innerHTML=`<canvas width="1080" height="1350" role="img"></canvas>
     <div class="wr-tools">
       <h2>Customize your card</h2>
+      <fieldset><legend>Recap period</legend><div class="wr-period segments"></div></fieldset>
       <fieldset><legend>Color palette</legend><div class="wr-colors"></div></fieldset>
       <fieldset><legend>Artwork</legend><div class="wr-art"></div></fieldset>
-      <p class="wr-note">The card and summary omit names, emails and workspace details.</p>
+      <p class="wr-note">Your card and summary hide names, emails and workspaces.</p>
       <div class="wr-actions"><button class="primary wr-save">Save PNG</button><button class="wr-copy">Copy summary</button></div>
       <p class="wr-status" role="status">1080 × 1350 px</p>
       <textarea hidden readonly rows="5" aria-label="Usage summary"></textarea>
     </div>`
   const find=s=>view.querySelector(s)
   const canvas=find('canvas')
-  const summary=[
-    'TokenTally Wrapped',
-    counted?`${fmt(total)} lifetime Work and Codex tokens across ${fmt(counted)} profile${counted===1?'':'s'}.`:'No profiles counted.',
-    active==null?'':range,
-    peak==null?'':`Peak daily tokens · ${fmt(peak)}`,
-    active==null?'':`Active days · ${fmt(active)}`,
-    streak==null?'':`Best streak · ${fmt(streak)} day${streak===1?'':'s'}`
-  ].filter(Boolean).join('\n')
-  canvas.setAttribute('aria-label',summary)
   const icon=source=>{
     const svg=createElement(source)
     svg.setAttribute('aria-hidden','true')
@@ -129,36 +161,64 @@ export function wrapped({total,peak,active,streak,counted,range,save}) {
   find('.wr-note').prepend(icon(ShieldCheck))
   const copy=find('.wr-copy'), status=find('.wr-status'), fallback=find('textarea')
   copy.prepend(icon(Copy))
-  copy.disabled=!counted
   copy.onclick=async()=>{
+    const text=canvas.getAttribute('aria-label')
     try{
-      await navigator.clipboard.writeText(summary)
+      await navigator.clipboard.writeText(text)
       fallback.hidden=true
       status.textContent='Summary copied'
     }catch{
-      fallback.value=summary
+      fallback.value=text
       fallback.hidden=false
       fallback.focus()
       fallback.select()
       status.textContent='Press Ctrl+C to copy the selected summary.'
     }
   }
+  if(!days.length||days.length<periods[period][1])period=0
   const render=()=>{
-    paint(canvas,{total,peak,active,streak,counted,range},color,style)
+    const selected=days.slice(-periods[period][1])
+    const {sum,reported,peak,active,streak}=summary(selected)
+    const range=reported?date(selected[0].date)+(selected.length>1?' – '+date(selected.at(-1).date):''):''
+    const partial=selected.some(d=>d.profiles<counted)
+    const scope=counted?'Work and Codex across '+fmt(counted)+' profile'+(counted===1?'':'s'):'No profiles counted'
+    const heading=period?'Reported tokens':'Lifetime tokens'
+    const value=counted?(period?sum:total):null
+    const coverage=reported?fmt(reported)+' reported day'+(reported===1?'':'s')+(partial?' · Partial':''):''
+    const data={days:selected,total:value,peak,active:reported?active:null,streak:reported?streak:null,range,scope,heading,coverage}
+    const art=!peak?.tokens&&style===0?1:style
+    const text=['TokenTally Wrapped',counted?fmt(value)+' '+heading.toLowerCase()+' · '+scope+'.':scope+'.',
+      range,coverage,peak?'Peak · '+date(peak.date)+' · '+fmt(peak.tokens)+' tokens':'',
+      reported?'Active days · '+fmt(active):'',reported?'Best streak · '+fmt(streak)+' day'+(streak===1?'':'s'):''
+    ].filter(Boolean).join('\n')
+    canvas.setAttribute('aria-label',text)
+    paint(canvas,data,color,art)
+    fallback.hidden=true
+    status.textContent=counted?'1080 × 1350 px':'Connect a profile to share your usage.'
+    view.querySelectorAll('.wr-period button').forEach((b,i)=>b.setAttribute('aria-pressed',i===period))
     view.querySelectorAll('.wr-colors button').forEach((b,i)=>b.setAttribute('aria-pressed',i===color))
     view.querySelectorAll('.wr-art button').forEach((b,i)=>{
-      b.setAttribute('aria-pressed',i===style)
+      b.disabled=!i&&!peak?.tokens
+      b.setAttribute('aria-pressed',i===art)
       const ctx=b.firstElementChild.getContext('2d')
-      const [,bg,a,c]=palettes[color]
+      const [,bg]=palettes[color]
       ctx.fillStyle=bg
       ctx.fillRect(0,0,240,136)
       ctx.save()
       ctx.translate(120,68)
       ctx.scale(.19,.18)
-      artwork(ctx,i,a,c)
+      if(!b.disabled)artwork(ctx,i,palettes[color],data)
       ctx.restore()
     })
   }
+  periods.forEach(([label,length],i)=>{
+    const option=document.createElement('button')
+    option.textContent=label
+    option.disabled=days.length<length||i!==0&&!days.length
+    if(option.disabled)option.title=length?'Requires '+length+' days of history':'No daily history available'
+    option.onclick=()=>{period=i;render()}
+    find('.wr-period').append(option)
+  })
   palettes.forEach(([name,,a,b],i)=>{
     const option=document.createElement('button')
     option.textContent=name
@@ -172,13 +232,13 @@ export function wrapped({total,peak,active,streak,counted,range,save}) {
   styles.forEach((label,i)=>{
     const option=document.createElement('button')
     option.innerHTML=`<canvas width="240" height="136" aria-hidden="true"></canvas>${label}`
+    if(!i)option.title='Artwork shaped by your daily token usage'
     option.onclick=()=>{style=i;render()}
     find('.wr-art').append(option)
   })
   const fonts=document.fonts.load('700 60px DM').catch(()=>{})
-  fonts.then(render)
-  button.disabled=!counted
-  if(!counted)status.textContent='Connect a profile to share your usage.'
+  copy.disabled=button.disabled=true
+  fonts.then(()=>{render();copy.disabled=button.disabled=!counted})
   button.onclick=async()=>{
     button.disabled=true
     fallback.hidden=true

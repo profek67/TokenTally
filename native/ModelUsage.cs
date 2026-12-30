@@ -8,12 +8,12 @@ using System.Text.RegularExpressions;
 using System.Web.Script.Serialization;
 using Json = System.Collections.Generic.Dictionary<string,object>;
 
-// Device-local Codex metadata. No profile attribution or lifetime-count adjustments.
+// Account identifiers stay in the native process. Only linked row IDs reach the UI.
 sealed class ModelUsage
 {
     internal sealed class Bucket
     {
-        public string date, model;
+        public string profile, date, model;
         public long input, cached, output;
         public bool longContext;
     }
@@ -22,28 +22,43 @@ sealed class ModelUsage
     {
         public long offset, total;
         public DateTime modified;
-        public string model;
+        public string model, id;
+        public Tuple<string,string> creator;
         public readonly Dictionary<string,Bucket> buckets = new Dictionary<string,Bucket>();
     }
     readonly Dictionary<string,Rollout> files = new Dictionary<string,Rollout>(StringComparer.OrdinalIgnoreCase);
     readonly JavaScriptSerializer parser = new JavaScriptSerializer();
     readonly byte[] buffer = new byte[65536], line = new byte[65536];
 
-    internal Bucket[] Read(string home)
+    internal Bucket[] Read(string[] homes,Dictionary<Tuple<string,string>,string> owners)
     {
-        var results = new Dictionary<string,Bucket>();
-        foreach(var folder in new[]{"sessions","archived_sessions"}) {
-            foreach(var file in Find(new DirectoryInfo(Path.Combine(home,folder)),4)) {
-                Rollout state;
-                if(!files.TryGetValue(file.FullName,out state) || file.Length<state.offset ||
-                    (file.Length==state.offset && file.LastWriteTimeUtc!=state.modified))
-                    files[file.FullName]=state=new Rollout();
-                try {
-                    if(file.Length>state.offset) Scan(file,state);
-                } catch(IOException) { continue; }
-                catch(UnauthorizedAccessException) { continue; }
-                foreach(var b in state.buckets.Values) Add(results,b);
-            }
+        if(owners.Count==0) { files.Clear(); return new Bucket[0]; }
+        var sessions=new Dictionary<string,Rollout>(StringComparer.OrdinalIgnoreCase);
+        foreach(var home in homes) {
+            var dir=new DirectoryInfo(home);
+            if(!dir.Exists || (dir.Attributes & FileAttributes.ReparsePoint)!=0) continue;
+            foreach(var folder in new[]{"sessions","archived_sessions"})
+                foreach(var file in Find(new DirectoryInfo(Path.Combine(home,folder)),4)) {
+                    Rollout state,previous;
+                    if(!files.TryGetValue(file.FullName,out state) || file.Length<state.offset ||
+                        (file.Length==state.offset && file.LastWriteTimeUtc!=state.modified))
+                        files[file.FullName]=state=new Rollout {id=file.Name};
+                    if(state.creator!=null && !owners.ContainsKey(state.creator)) {
+                        files.Remove(file.FullName);
+                        continue;
+                    }
+                    try {
+                        if(file.Length>state.offset) Scan(file,state,owners);
+                    } catch(IOException) { continue; }
+                    catch(UnauthorizedAccessException) { continue; }
+                    if(state.offset>0 && (!sessions.TryGetValue(state.id,out previous) || state.offset>previous.offset))
+                        sessions[state.id]=state;
+                }
+        }
+        var results=new Dictionary<string,Bucket>();
+        foreach(var state in sessions.Values) {
+            string profile=owners[state.creator];
+            foreach(var b in state.buckets.Values) Add(results,b,profile);
         }
         return results.Values.OrderBy(b=>b.date).ThenBy(b=>b.model).ToArray();
     }
@@ -57,7 +72,7 @@ sealed class ModelUsage
             foreach(var f in Find(child,depth-1)) yield return f;
     }
 
-    void Scan(FileInfo file,Rollout state)
+    void Scan(FileInfo file,Rollout state,Dictionary<Tuple<string,string>,string> owners)
     {
         using(var stream=new FileStream(file.FullName,FileMode.Open,FileAccess.Read,FileShare.ReadWrite|FileShare.Delete,4096,FileOptions.SequentialScan)) {
             stream.Position=state.offset;
@@ -72,6 +87,10 @@ sealed class ModelUsage
                     len+=size;
                     if(end<0) break;
                     if(len<=line.Length) Parse(state,len);
+                    if(state.offset==0 && (state.creator==null || !owners.ContainsKey(state.creator))) {
+                        files.Remove(file.FullName);
+                        return;
+                    }
                     state.offset=stream.Position-n+end+1;
                     len=0;
                     from=end+1;
@@ -91,7 +110,8 @@ sealed class ModelUsage
     void Parse(Rollout state,int length)
     {
         string prefix=Encoding.UTF8.GetString(line,0,Math.Min(180,length));
-        if(!prefix.Contains("\"turn_context\"") && !prefix.Contains("\"token_count\"")) return;
+        if(state.offset==0 ? !prefix.Contains("\"session_meta\"") :
+            !prefix.Contains("\"turn_context\"") && !prefix.Contains("\"token_count\"")) return;
         Json item;
         try { item=parser.Deserialize<Json>(Encoding.UTF8.GetString(line,0,length)); }
         catch(ArgumentException) { return; }
@@ -100,6 +120,18 @@ sealed class ModelUsage
         object type,payload,value;
         if(!item.TryGetValue("type",out type) || !item.TryGetValue("payload",out payload) || !(payload is Json)) return;
         var data=(Json)payload;
+        // A fork can replay its parent's metadata. Only the file header identifies its creator.
+        if(state.offset==0) {
+            object user,account;
+            if(Equals(type,"session_meta") && data.TryGetValue("account_scoped",out value) && Equals(value,true)
+                && data.TryGetValue("creator_user_id",out user) && user is string
+                && data.TryGetValue("creator_account_id",out account) && account is string) {
+                state.creator=Tuple.Create((string)user,(string)account);
+                Guid id;
+                if(data.TryGetValue("id",out value) && Guid.TryParse(value as string,out id)) state.id=id.ToString("N");
+            }
+            return;
+        }
         if(Equals(type,"turn_context")) {
             state.model=data.TryGetValue("model",out value)?value as string:null;
             if(state.model!=null && !Regex.IsMatch(state.model,@"\A[A-Za-z0-9_.:-]{1,96}\z")) state.model=null;
@@ -125,12 +157,12 @@ sealed class ModelUsage
             model=state.model,input=input,cached=cached,output=output,longContext=input>272000});
     }
 
-    static void Add(Dictionary<string,Bucket> map,Bucket row)
+    static void Add(Dictionary<string,Bucket> map,Bucket row,string profile=null)
     {
-        string key=row.date+"/"+row.model+"/"+row.longContext;
+        string key=profile+"/"+row.date+"/"+row.model+"/"+row.longContext;
         Bucket bucket;
         if(!map.TryGetValue(key,out bucket))
-            map[key]=bucket=new Bucket {date=row.date,model=row.model,longContext=row.longContext};
+            map[key]=bucket=new Bucket {profile=profile,date=row.date,model=row.model,longContext=row.longContext};
         bucket.input+=row.input;
         bucket.cached+=row.cached;
         bucket.output+=row.output;

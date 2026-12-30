@@ -1,4 +1,4 @@
-import {modelReport} from '../src/pricing.js'
+import {costReport,modelReport} from '../src/pricing.js'
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {totals,summary,groupDays,csv,trend} from '../src/stats.js'
@@ -54,4 +54,28 @@ test('OpenAI Standard rates split cached input, long requests and unsupported mo
   assert.ok(Math.abs(result.dollars-5.12)<1e-8)
   assert.equal(result.credits,82)
   assert.equal(result.items.length,3)
+})
+
+test('pricing matches profile, workspace and reported dates without filling gaps',()=>{
+  const day=(n,tokens)=>({startDate:'2026-12-0'+n,tokens})
+  const account=(id,...days)=>({id,tokens:'99999999',days})
+  const a=account('pc',day(1,50),day(1,999),day(3,800000))
+  const b={...account('work',day(1,600000),day(3,200000)),error:'Offline'}
+  const profiles=[a,b,{...a,id:'copy',duplicate:true},{id:'offline',tokens:null},account('empty')]
+  const event=(profile,n,input,model='gpt-6.3-astra')=>({profile,date:day(n).startDate,input,cached:0,output:0,model})
+  const rows=[event('pc',1,100),event('work',1,500000),event('pc',2,100000),event('pc',3,700000),
+    event('pc',3,10000,'unknown'),event('copy',3,1000),event('offline',3,12),event('removed',3,12),event('pc',4,999)]
+  const {days}=totals(profiles,0)
+  const r=costReport(rows,profiles,days)
+  assert.equal(r.reported,summary(days).sum)
+  assert.equal(r.priced,1200000)
+  assert.equal(r.missing,400050)
+  assert.equal(r.conflicts,50)
+  assert.equal(r.unmatched.priced,100100)
+  assert.equal(r.dollars,9.6)
+  assert.deepEqual(r.byProfile.map(p=>[p.reported,p.priced,p.missing]),[[800050,700000,100050],[800000,500000,300000],[null,0,0]])
+  assert.equal(costReport(rows,[b],days).dollars,4)
+  assert.equal(costReport(rows,profiles,days.slice(-1)).dollars,5.6)
+  assert.equal(costReport([],profiles,days).missing,r.reported)
+  assert.equal(costReport(rows,profiles,[]).priced,0)
 })

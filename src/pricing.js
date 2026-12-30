@@ -1,3 +1,5 @@
+import {profileDays} from './stats.js'
+
 // OpenAI Standard rates checked 2026-12-30. Each triple is uncached input, cached input, output per million.
 // https://developers.openai.com/api/docs/pricing.md
 // https://help.openai.com/en/articles/12642688-chatgpt-rate-card-for-plus-pro-and-business
@@ -20,11 +22,59 @@ const rates={
   'gpt-5.2':[[1.75,.175,14],null,[43.75,4.375,350]],
   'gpt-5.3-codex':[null,null,[43.75,4.375,350]]
 }
+function valid({input,cached,output}){
+  return [input,cached,output].every(n=>Number.isSafeInteger(n)&&n>=0)&&cached<=input
+}
+
+export function costReport(rows,profiles,days){
+  const dates=new Set(days.map(d=>d.date))
+  const accounts=new Map()
+  for(const p of profiles){
+    if(p.duplicate||p.tokens==null)continue
+    const readings=new Map()
+    for(const [date,tokens] of profileDays(p)){
+      if(dates.has(date))readings.set(date,{tokens,local:0,rows:[]})
+    }
+    accounts.set(p.id,{p,readings})
+  }
+  const unmatched=[]
+  for(const row of rows){
+    const account=accounts.get(row.profile)
+    if(!account||!dates.has(row.date)||!valid(row))continue
+    const d=account.readings.get(row.date)
+    if(!d){unmatched.push(row);continue}
+    d.local+=row.input+row.output
+    d.rows.push(row)
+  }
+  const matched=[],byProfile=[]
+  let reported=0,conflicts=0
+  for(const {p,readings} of accounts.values()){
+    const selected=[]
+    let sum=0
+    for(const d of readings.values()){
+      sum+=d.tokens
+      // Do not invent a model mix by scaling down a day that exceeds its profile total.
+      if(d.local>d.tokens){
+        conflicts+=d.tokens
+        unmatched.push(...d.rows)
+      }
+      else selected.push(...d.rows)
+    }
+    const {priced,dollars}=modelReport(selected)
+    byProfile.push({p,reported:readings.size?sum:null,priced,missing:sum-priced,dollars})
+    reported+=sum
+    matched.push(...selected)
+  }
+  const report=modelReport(matched)
+  return {...report,byProfile,reported,missing:reported-report.priced,conflicts,unmatched:modelReport(unmatched)}
+}
+
 export function modelReport(rows,start,end){
   const groups=new Map()
   let total=0,dollars=0,credits=0,priced=0,credited=0
-  for(const {date,model,input,cached,output,longContext} of rows){
-    if(date<start||date>end||![input,cached,output].every(n=>Number.isSafeInteger(n)&&n>=0)||cached>input)continue
+  for(const row of rows){
+    const {date,model,input,cached,output,longContext}=row
+    if(date<start||date>end||!valid(row))continue
     const key=model.replace(/-\d{4}-\d{2}-\d{2}$/,'')
     const [base,long,credit]=Object.hasOwn(rates,key)?rates[key]:[]
     const api=longContext&&long?long:base

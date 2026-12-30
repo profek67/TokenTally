@@ -31,6 +31,7 @@ sealed class Profiles
     sealed class Entry
     {
         public string id, error, key;
+        internal bool duplicate;
         public ProfileSnapshot data;
         public long updated;
         public List<Entry> previous;
@@ -205,17 +206,41 @@ sealed class Profiles
             "enterprise_cbp_usage_based","self_serve_business_prolite","self_serve_business_usage_based"}.Contains(plan);
     }
 
-    static object View(List<Entry> entries)
+    static IEnumerable<Entry> Ranked(List<Entry> entries)
     {
         // Prefer a fresh read over a cached duplicate when the active PC account changes.
         var used=new List<ProfileSnapshot>();
-        var rows=new List<object>();
         foreach(var item in entries.OrderBy(e=>e.error!=null)){
             var s=item.data;
-            bool duplicate=used.Any(v=>Same(v,s));
-            if(s!=null && !duplicate && s.lifetimeTokens.HasValue) used.Add(s);
+            item.duplicate=used.Any(v=>Same(v,s));
+            if(s!=null && !item.duplicate && s.lifetimeTokens.HasValue) used.Add(s);
+            yield return item;
+        }
+    }
+
+    internal string[] UsageHomes(out Dictionary<Tuple<string,string>,string> owners)
+    {
+        var entries=Load();
+        owners=Ranked(entries).Where(e=>!e.duplicate && e.data!=null && e.data.lifetimeTokens.HasValue &&
+            !String.IsNullOrWhiteSpace(e.data.userId) && !String.IsNullOrWhiteSpace(e.data.workspaceId))
+            .ToDictionary(e=>Tuple.Create(e.data.userId,e.data.workspaceId),e=>e.id);
+        var local=Environment.GetEnvironmentVariable("CODEX_HOME");
+        if(String.IsNullOrEmpty(local) || !Path.IsPathRooted(local))
+            local=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),".codex");
+        var managed=new DirectoryInfo(Path.Combine(root,"Profiles"));
+        bool redirected=managed.Exists && (managed.Attributes & FileAttributes.ReparsePoint)!=0;
+        // Managed homes win ties when the same rollout also exists in the shared PC folder.
+        return entries.Where(e=>e.id==Local || !redirected).OrderBy(e=>e.id==Local)
+            .Select(e=>Home(e.id)??local).ToArray();
+    }
+
+    static object View(List<Entry> entries)
+    {
+        var rows=new List<object>();
+        foreach(var item in Ranked(entries)){
+            var s=item.data;
             rows.Add(new {
-                item.id,key=item.key??item.id,item.error,item.updated,duplicate,
+                item.id,key=item.key??item.id,item.error,item.updated,item.duplicate,
                 email=s==null?null:s.email, workspace=s==null?null:
                     String.IsNullOrWhiteSpace(s.workspace) && Personal(s.plan)?"Personal":s.workspace,plan=s==null?null:s.plan,
                 tokens=s==null || !s.lifetimeTokens.HasValue?null:s.lifetimeTokens.Value.ToString(System.Globalization.CultureInfo.InvariantCulture),

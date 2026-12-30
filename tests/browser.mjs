@@ -14,6 +14,8 @@ try {
     const row=(id,plan,tokens,factor)=>({id,email:id+'@example.com',plan,tokens,updated:Date.now(),workspace:'Personal',
       days:counts.map((count,i)=>({startDate:'2026-11-'+String(i+1).padStart(2,'0'),tokens:count*factor}))})
     let rows=[row('pc','Plus','1000000000',301950),row('alex','Pro','572616790',190130),row('jane','Plus','127004222',2600)]
+    rows[0].days[27].tokens=13000000
+    rows[1].days[20].tokens=11300000
     rows[2].days=rows[2].days.slice(-1)
     rows[0].email='sam@example.com'
     let listener
@@ -22,10 +24,11 @@ try {
       postMessage({action,request,id}){
         if(action==='models'&&window.scanError)return setTimeout(()=>listener({data:{request,error:'Unavailable'}}),50)
         if(action==='models')return setTimeout(()=>listener({data:{request,result:[
-          {date:'2026-11-28',model:'gpt-6.3-astra',input:12000000,cached:10000000,output:500000},
-          {date:'2026-11-21',model:'gpt-6.2-sol',input:10000000,cached:3000000,output:800000},
-          {date:'2026-11-15',model:'gpt-6-luna',input:600000,cached:300000,output:100000},
-          {date:'2026-11-19',model:'unknown',input:3000,cached:0,output:1000}
+          {profile:'pc',date:'2026-11-28',model:'gpt-6.3-astra',input:12000000,cached:10000000,output:500000},
+          {profile:'alex',date:'2026-11-21',model:'gpt-6.2-sol',input:10000000,cached:3000000,output:800000},
+          {profile:'pc',date:'2026-11-15',model:'gpt-6-luna',input:600000,cached:300000,output:100000},
+          {profile:'jane',date:'2026-11-28',model:'gpt-6.3-astra',input:50000,cached:0,output:0},
+          {profile:'pc',date:'2026-11-19',model:'unknown',input:3000,cached:0,output:1000}
         ]}}),20)
         if(action==='theme'){window.frameTheme=arguments[0].theme;return}
         if(action==='tray'){
@@ -107,6 +110,23 @@ try {
   assert.match(await page.innerText('#models'),/GPT-6.3 Astra/)
   assert.match(await page.innerText('#models'),/\$40\.00/)
   assert.equal(await page.innerText('#localCost'),'$62.38')
+  assert.match(await page.innerText('.modelTotals'),/24,000,000/)
+  assert.match(await page.innerText('.unmatched'),/24,050,000 priced tokens\s+\$62\.78/)
+  await page.click('#privacy')
+  assert.doesNotMatch(await page.innerText('#models'),/@example/)
+  await page.click('#privacy')
+  assert.equal(await page.locator('.accountCosts tbody tr').count(),3)
+  assert.match(await page.innerText('.accountCosts'),/46,800\s+0\s+46,800/)
+  await page.click('#filter')
+  await page.click('dialog [data-filter="1"]')
+  assert.equal(await page.innerText('#localCost'),'$22.30')
+  assert.equal(await page.locator('#models tbody tr').count(),1)
+  await page.click('[data-range="7"]')
+  assert.equal(await page.innerText('#localCost'),'—')
+  assert.match(await page.innerText('.modelTotals'),/Priced tokens\s+0\s+0%/)
+  await page.click('[data-range="28"]')
+  await page.click('#filter')
+  await page.click('dialog [data-filter="-1"]')
   await page.click('#models summary')
   await page.evaluate(()=>window.scanError=true)
   await page.click('.modelFooter button')
@@ -150,6 +170,9 @@ try {
   await page.screenshot({path:'build/records.png',fullPage:true})
   await page.click('nav [data-page="Wrapped"]')
   await page.waitForSelector('.wrapped canvas')
+  const recap=await page.getByRole('img',{name:/TokenTally Wrapped/}).getAttribute('aria-label')
+  assert.match(recap,/28 reported days · Partial/)
+  assert.doesNotMatch(recap,/@example|Personal/)
   await page.screenshot({path:'build/card.png',fullPage:true})
   await page.click('.wr-save')
   await page.waitForFunction(()=>window.png==='iVBORw0K')

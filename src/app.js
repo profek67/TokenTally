@@ -1,6 +1,6 @@
 import {createElement, UserRound,BriefcaseBusiness,LayoutDashboard,ChartNoAxesCombined,UsersRound,Trophy,Sparkles,Settings2,Eye,EyeOff,Plus,RefreshCw,Copy,Info,Ellipsis,ChevronDown,Check,X,Monitor,ArrowLeftRight,Download,Printer,Flame,CalendarDays,Mountain,Coins,Target,Trash2,TrendingUp,ArrowUpRight,Palette,Sun,Moon,Clock3,TriangleAlert,Layers,Medal} from 'lucide'
 import {totals,summary,groupDays,csv,trend} from './stats.js'
-import {modelReport} from './pricing.js'
+import {costReport} from './pricing.js'
 import {wrapped} from './wrapped.js'
 
 const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)]
@@ -83,6 +83,10 @@ function send(action,id){
 host?.addEventListener('message',({data})=>{
   if(modelRequest&&data.request===modelRequest){
     modelRequest=0
+    if(scanScope!==profileScope(rows)){
+      if(page==='Analytics')scanModels()
+      return
+    }
     modelError=!!data.error||!Array.isArray(data.result)
     if(!modelError){
       localUsage=data.result
@@ -120,6 +124,11 @@ host?.addEventListener('message',({data})=>{
     sessions=data.result
     switcher()
   }else{
+    if(profileScope(rows)!==profileScope(data.result)){
+      localUsage=null
+      scannedAt=0
+      modelError=false
+    }
     rows=data.result
     fault=''
     if(action==='list'){send('refresh');return}
@@ -311,9 +320,11 @@ function overview(t,s,list){
   <section class="accounts"><div class="line sub"><h2>${filter?'Selected profile':'Profiles'}</h2><button class="plain link" data-page="Profiles">Manage profiles ${icon('ArrowUpRight')}</button></div>
   ${list.length?table(list,t.total):'<p>Choose Add profile to connect your first account.</p>'}</section>`
 }
-let localUsage=null,modelRequest=0,modelError=false,scannedAt=0,manualScan=false
+const profileScope=list=>JSON.stringify(list.map(p=>[p.id,key(p),p.duplicate,p.tokens!=null]))
+let localUsage=null,scanScope='',modelRequest=0,modelError=false,scannedAt=0,manualScan=false
 function scanModels(manual=false){
   if(!host||modelRequest)return
+  scanScope=profileScope(rows)
   modelRequest=++counter
   modelError=false
   manualScan=manual
@@ -324,31 +335,47 @@ const names=id=>esc(id.replace(/^gpt-/,'GPT-').replace(/-(astra|sol|luna|terra|c
 function showModels(){
   const box=$('#models')
   if(!box)return
-  const last=localUsage?.reduce((end,row)=>row.date>end?row.date:end,'')
-  const start=last&&range?new Date(Date.parse(last)-(range-1)*86400000).toISOString().slice(0,10):''
-  const report=modelReport(localUsage||[],start,last)
-  const {items,total,dollars,credits,priced,credited}=report
+  const list=current(),{days}=totals(list,range)
+  const {items,total,dollars,credits,priced,credited,byProfile,reported,missing,conflicts,unmatched}=costReport(localUsage||[],list,days)
   const expanded=box.querySelector('details')?.open
   const refresh=`${icon('RefreshCw')}${modelRequest?'Refreshing…':'Refresh'}`
   const busy=modelRequest?'disabled class="working"':''
   const updated=scannedAt?'Updated '+new Date(scannedAt).toLocaleTimeString():''
   const title=`<div class="line"><h2>Models & cost</h2><div class="actions"><small>${updated}</small><button id="rescan" data-rescan aria-label="Refresh models and cost" ${busy}>${refresh}</button></div></div>
-    <p>This PC · Default Codex folder · Independent of profile filter${last?' · '+(start?date(start,true)+' – '+date(last,true):'Through '+date(last,true)):''}</p>`
-  const coverage=n=>n===total?'All recorded tokens':num(total-n)+' tokens excluded'
+    <p>${filter?esc(label(list[0])):'All profiles'} · ${span(days)}</p>`
   const dollarsText=n=>n>0&&n<.01?'&lt;$0.01':n.toLocaleString('en-US',{style:'currency',currency:'USD'})
   const decimal=n=>n.toLocaleString('en-US',{maximumFractionDigits:3})
-  const count=new Set(items.map(m=>m.id.split(' · ')[0])).size
-  $('#localCost').innerHTML=priced?dollarsText(dollars):modelRequest?'…':'—'
-  box.innerHTML=title+(modelError?'<p role="alert" class="warn">Refresh failed. '+(total?'Showing the last successful reading.':'Try again.')+'</p>':'')+(!total?`<p role="status">${modelRequest?'Reading local token counts…':'No local model readings for this period.'}</p>`:`
+  const percent=priced===reported?'100':Math.min(99.9,Math.round(1000*priced/reported)/10)
+  const noRecord=reported-total-conflicts
+  const reasons=[noRecord?num(noRecord)+' without a matching local record':'',total-priced?num(total-priced)+' without an API rate':'',conflicts?num(conflicts)+' on dates with conflicting counts':''].filter(Boolean)
+  const estimate=priced?dollarsText(dollars):'—'
+  $('#localCost').innerHTML=!localUsage&&modelRequest?'…':estimate
+  $('#priceLink').textContent=localUsage&&reported?percent+'% priced':'Models & cost'
+  box.innerHTML=title+(modelError?'<p role="alert" class="warn">Refresh failed. '+(localUsage?'Showing the last successful reading.':'Try again.')+'</p>':'')
+  if(!localUsage||!days.length){
+    if(!days.length||modelRequest)box.insertAdjacentHTML('beforeend',`<p role="status">${days.length?'Matching local sessions to profiles…':'No reported dates to price.'}</p>`)
+    return draw()
+  }
+  box.insertAdjacentHTML('beforeend',`
     <div class="modelTotals">
-      ${metric('Layers','Local tokens',short(total),count+(count===1?' model detected':' models detected'))}
-      ${metric('Coins','API equivalent',priced?dollarsText(dollars):'—',coverage(priced))}
-      ${metric('Sparkles','Standard credits',credited?decimal(credits):'—',coverage(credited))}
+      ${metric('Coins','Est. API cost',estimate,credited?decimal(credits)+' Standard credits':'No credit estimate')}
+      ${metric('Check','Priced tokens',num(priced),reported?percent+'% of reported tokens':'No reported tokens')}
+      ${metric('Layers','Missing tokens',num(missing),'Excluded from cost')}
     </div>
-    <div class="mix" aria-hidden="true">${items.map((m,i)=>`<span style="width:${m.total*100/total}%;background:${colors[i%colors.length]}"></span>`).join('')}</div>
+    <div class="milestone coverage"><div class="line"><b>${num(reported)} reported tokens</b><small>${byProfile.length>1?byProfile.filter(r=>r.priced).length+' of '+byProfile.length+' profiles priced':''}</small></div>
+    <progress value="${priced}" max="${reported||1}" aria-label="Share of reported tokens priced"></progress></div>
+    ${byProfile.length>1?`<table class="accountCosts" aria-label="API cost by profile"><thead><tr><th>Profile</th><th>Reported</th><th>Priced</th><th>Missing</th><th>Est. USD</th></tr></thead>
+    <tbody>${byProfile.map(r=>`<tr><td>${who(r.p)}</td><td>${num(r.reported)}</td><td>${r.reported==null?'—':num(r.priced)}</td><td>${r.reported==null?'—':num(r.missing)}</td><td>${r.priced?dollarsText(r.dollars):'—'}</td></tr>`).join('')}</tbody></table>`:''}
+    ${missing?`<p>Missing tokens include ${reasons.join(' · ')}.</p>`:''}
+    ${unmatched.total?`<div class="unmatched">
+      <div class="line"><b>All local requests · ${num(priced+unmatched.priced)} priced tokens</b><b>${priced+unmatched.priced?dollarsText(dollars+unmatched.dollars):'—'}</b></div>
+      <small>This includes the estimate above. We kept ${num(unmatched.total)} local tokens separate because the profile reported fewer tokens or no count for that date.${unmatched.priced?' Their estimated cost is '+dollarsText(unmatched.dollars)+'.':''}</small>
+    </div>`:''}
+    ${total?`<h3>Matched models</h3>
     <table><thead><tr><th>Model</th><th>Uncached input</th><th>Cached input</th><th>Output</th><th>Est. USD</th></tr></thead><tbody>
     ${items.map((m,i)=>`<tr><td><i style="background:${colors[i%colors.length]}"></i>${names(m.id)}</td>${[m.input,m.cached,m.output].map(n=>`<td title="${num(n)}">${short(n)}</td>`).join('')}<td>${m.api?dollarsText(m.cost):'—'}</td></tr>`).join('')}</tbody></table>
-    <p>Estimates use recorded requests at Standard speed. Subscription allowances, tools and speed adjustments affect actual charges. A dash means no verified rate.</p>
+    `:'<p>No local model records matched the reported counts.</p>'}
+    <p>Estimates use OpenAI Standard rates. Your subscription and actual charges may differ. A dash means no estimate.${priced!==credited?' Credits cover '+num(credited)+' tokens.':''}</p>
     <div class="modelFooter"><button data-rescan aria-label="Refresh models and cost" ${busy}>${refresh}</button>
     <details ${expanded?'open':''}><summary>OpenAI rates & calculation</summary>
     <p>Standard rates per million tokens, checked Dec 30, 2026. Multiply uncached input, cached input and output by their respective prices, then add the results. Long rates apply above 272,000 input tokens where published.</p>
@@ -363,7 +390,7 @@ function analytics(t,s){
   <div class="metrics">${metric('Layers','Tokens',short(s.reported?s.sum:null),s.reported+' reported days')}
     ${metric('CalendarDays','Daily average',short(s.avg),'Per reported day')}
     ${metric('TrendingUp','30-day forecast',short(s.reported>=3?s.avg*30:null),s.reported>=3?'Daily average × 30':'Needs 3 reported days')}
-    <div class="metric"><span>${icon('Coins')}API equivalent · PC</span><strong id="localCost">—</strong><small><button class="plain link" id="modelLink">Models & cost ${icon('ArrowUpRight')}</button></small></div></div>
+    <div class="metric"><span>${icon('Coins')}Est. API cost</span><strong id="localCost">—</strong><small><button class="plain link" id="modelLink"><span id="priceLink">Models & cost</span> ${icon('ArrowUpRight')}</button></small></div></div>
     <div class="line"><small>${span(t.days)}</small>${options(['Day','Week','Month'],unit,'unit')}</div>${chart(t,true)}${change(current())}
     <div class="line"><small>Forecast includes partial days and skips missing days.</small><button class="plain link" id="rate">${prefs.rate?'Custom estimate · '+price:'Set a custom rate'}</button></div></section>
     <section id="models"></section>
@@ -379,8 +406,8 @@ function comparison(t){
 function breakdown(start,end=start){
   const days=totals(current(),0).days.filter(d=>d.date>=start&&d.date<=end)
   const s=summary(days)
-  const models=page==='Analytics'?modelReport(localUsage||[],start,end).items:[]
-  const local=models.length?`<h3>Models on this PC</h3><small>Default Codex folder · All local logins</small>${models.map(m=>`<div class="rateLine"><b>${names(m.id)}</b>${num(m.total)} tokens</div>`).join('')}`:''
+  const models=page==='Analytics'?costReport(localUsage||[],current(),days).items:[]
+  const local=models.length?`<h3>Matched models</h3>${models.map(m=>`<div class="rateLine"><b>${names(m.id)}</b>${num(m.total)} tokens</div>`).join('')}`:''
   modal(start===end?date(start,true):span(days),(s.reported?`<h3>${num(s.sum)} reported tokens</h3><p>${s.reported} of ${days.length} days reported. A dash means no reading.</p>${comparison({days})}`:'<p>No profiles reported usage for this date.</p>')+local)
 }
 function records(t,s){
@@ -428,7 +455,7 @@ function render(){
     <footer><span>Work and Codex tokens · Chat messages excluded</span><button class="plain" id="about">${icon('Info')} How it works</button></footer>`
   const view=$('#view')
   if(page==='Settings')settings(view)
-  else if(page==='Wrapped')view.append(wrapped({total:t.total,peak:s.peak?.tokens??null,active:s.reported?s.active:null,streak:s.reported?s.streak:null,counted:t.counted,range:span(t.days),save:base64=>send('savePng',base64)}))
+  else if(page==='Wrapped')view.append(wrapped({total:t.total,counted:t.counted,days:t.days,save:base64=>send('savePng',base64)}))
   else if(page==='Overview')view.innerHTML=overview(t,s,list)
   else if(page==='Analytics'){
     view.innerHTML=analytics(t,s)

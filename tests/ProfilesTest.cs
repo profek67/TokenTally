@@ -152,6 +152,8 @@ class ProfilesTest
             }
             Console.WriteLine("PASS automatic PowerShell detection, npm launchers and path selection");
             const long pc = 9007199254740993L;
+            string localHome=Path.Combine(root,"pc");
+            Environment.SetEnvironmentVariable("CODEX_HOME",localHome);
             CodexClient.Data["pc"] = User("local",pc);
             Check(Sum(Run("refresh")) == pc,"64-bit PC total");
             CodexClient.Next = User("alice",20);
@@ -162,7 +164,7 @@ class ProfilesTest
             try { Run("add"); throw new Exception("Duplicate accepted"); }
             catch (UserError ex) { Check(ex.Message.Contains("already included"),"duplicate error"); }
             Check(CodexClient.ManagedLogouts==1 && Run("list").Length==3,"duplicate rollback");
-            CodexClient.Data[alice]=User("alice",42);
+            CodexClient.Data[alice]=User("alice",42,workspaceId:"first");
             var refreshed=Run("refresh");
             Check(Sum(refreshed)==pc+72,"replacement without accumulation");
             long updated=refreshed.Single(r=>r.id==alice).updated;
@@ -170,10 +172,18 @@ class ProfilesTest
             Run("refresh");
             var stale=Run("list").Single(r=>r.id==alice);
             Check(stale.error=="Offline" && stale.tokens=="42" && stale.updated==updated,"stale cache after restart");
-            CodexClient.Data["pc"]=User("alice",50);
+            CodexClient.Data["pc"]=User("alice",50,workspaceId:"first");
             var switched=Run("refresh");
             Check(switched.Single(r=>r.id==alice).duplicate && Sum(switched)==80,"fresh PC wins over cached duplicate");
+            Dictionary<Tuple<string,string>,string> owners;
+            var homesForScan=new Profiles(root).UsageHomes(out owners);
+            Check(homesForScan.Length==3 && homesForScan.Last()==localHome && homesForScan.Contains(Path.Combine(root,"Profiles",alice)),
+                "scan all registered homes including duplicates");
+            Check(owners.Count==1 && owners[Tuple.Create("alice","first")]=="pc","only counted workspace with verified identity");
             Check(Sum(Run("remove","pc"))==72 && CodexClient.LocalLogouts==0,"remove PC without signing out");
+            homesForScan=new Profiles(root).UsageHomes(out owners);
+            Check(homesForScan.Length==2 && !homesForScan.Contains(localHome) && owners[Tuple.Create("alice","first")]==alice,
+                "exclude disconnected PC and reassign to saved duplicate");
             CodexClient.Next=User("sam",14);
             CodexClient.FailUsage=true;
             var unavailable=Run("add").Single(r=>r.tokens==null);
@@ -198,6 +208,9 @@ class ProfilesTest
             Check(Sum(Run("add"))==1106,"distinct workspace IDs sharing one name");
             CodexClient.Next=User("pat",500,"Renamed","team","c");
             Check(Sum(Run("add"))==1606,"distinct users in the same workspace");
+            new Profiles(root).UsageHomes(out owners);
+            Check(owners[Tuple.Create("lee","a")]==alpha && owners[Tuple.Create("lee","c")]!=owners[Tuple.Create("pat","c")],
+                "costs distinguish workspace and user");
             CodexClient.Other=User("pat",100,"Studio","team","studio");
             var store=new Profiles(root);
             foreach(var invalid in new[]{"pc","..",Guid.NewGuid().ToString("N")}) {

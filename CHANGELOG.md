@@ -1,5 +1,11 @@
 # Changelog
 
+## 4.4.0
+
+- Estimate API cost across linked profiles for the dates shown in Analytics. See priced and missing tokens per profile and the separate estimate for local requests that do not reconcile with reported counts.
+- Match sessions to a user and workspace, skip duplicate copies and respect the selected profile after switching.
+- Choose a Wrapped period, preview artwork drawn from your daily usage and share a card with peak dates and coverage.
+
 ## 4.3.1
 
 - Refresh Models & cost from either end of the report. See the last update time and keep the previous results if a refresh fails.

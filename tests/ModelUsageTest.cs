@@ -1,7 +1,7 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
-using System.Diagnostics;
 using System.Web.Script.Serialization;
 
 class ModelUsageTest
@@ -12,32 +12,58 @@ class ModelUsageTest
             payload=new {type="token_count",info=new {total_token_usage=new {total_tokens=total},
             last_token_usage=new {total_tokens=input+output,input_tokens=input,cached_input_tokens=cached,output_tokens=output}}}})+"\n";
     }
-    static void Main(string[] args)
+    static string Header(string user,string account)
+    {
+        return new JavaScriptSerializer().Serialize(new {type="session_meta",payload=new {
+            id=Guid.NewGuid(),account_scoped=true,creator_user_id=user,creator_account_id=account}})+"\n";
+    }
+    static void Main()
     {
         var usage=new ModelUsage();
-        if(args.Length>0){
-            var timer=Stopwatch.StartNew();
-            var rows=usage.Read(args[0]);
-            Console.WriteLine("{0} groups in {1}ms",rows.Length,timer.ElapsedMilliseconds);
-            foreach(var model in rows.Select(b=>b.model).Distinct()) Console.WriteLine(model);
-            timer.Restart();
-            usage.Read(args[0]);
-            Console.WriteLine("Second scan {0}ms",timer.ElapsedMilliseconds);
-            return;
-        }
+        var owners=new Dictionary<Tuple<string,string>,string> {
+            {Tuple.Create("local-user","personal"),"pc"},
+            {Tuple.Create("local-user","team"),"managed"}
+        };
         string root=Path.Combine(Path.GetTempPath(),"TokenTally-"+Guid.NewGuid().ToString("N"));
         var dir=Directory.CreateDirectory(Path.Combine(root,"sessions"));
+        string managed=Path.Combine(root,"managed");
+        var archive=Directory.CreateDirectory(Path.Combine(managed,"archived_sessions"));
+        var homes=new[]{managed,root};
         var file=Path.Combine(dir.FullName,"rollout-test.jsonl");
         try {
             var context="{\"type\":\"turn_context\",\"payload\":{\"model\":\"gpt-test\"}}\n";
             string count=Event(22,20,10,2);
-            File.WriteAllText(file,context+new string('a',90000)+"\n"+count+count+"{bad\n"+Event(27,3,12,2)+context.Replace("test","second")+Event(300032,300000,0,5).TrimEnd());
-            var first=usage.Read(root).Single();
-            if(first.date!="2026-02-01" || first.input!=20 || first.output!=2 || first.cached!=10 || first.model!="gpt-test" || first.longContext) throw new Exception("Incorrect usage");
+            string header=Header("local-user","personal");
+            File.WriteAllText(file,header+context+new string('a',90000)+"\n"+count+count+"{bad\n"+Event(27,3,12,2)+context.Replace("test","second")+Event(300032,300000,0,5).TrimEnd());
+            var first=usage.Read(homes,owners).Single();
+            if(first.profile!="pc" || first.date!="2026-02-01" || first.input!=20 || first.output!=2 || first.cached!=10 || first.model!="gpt-test" || first.longContext) throw new Exception("Incorrect usage");
             File.AppendAllText(file,"\n");
-            var second=usage.Read(root);
-            if(second.Length!=2 || !second.Any(b=>b.longContext && b.model=="gpt-second") || usage.Read(root).Sum(b=>b.input)!=300020) throw new Exception("Append or repeat");
+            var second=usage.Read(homes,owners);
+            if(second.Length!=2 || !second.Any(b=>b.longContext && b.model=="gpt-second") || usage.Read(homes,owners).Sum(b=>b.input)!=300020) throw new Exception("Append or repeat");
             Console.WriteLine("PASS local usage, UTC, cache, repeated events, long contexts and partial writes");
-        } finally {File.Delete(file);dir.Delete();Directory.Delete(root);}
+            File.WriteAllText(Path.Combine(archive.FullName,"rollout-copy.jsonl"),header+context+count);
+            File.WriteAllText(Path.Combine(archive.FullName,"rollout-one.jsonl"),Header("local-user","team")+context+count);
+            File.WriteAllText(Path.Combine(dir.FullName,"rollout-fork.jsonl"),Header("local-user","team")+header+context+count);
+            File.WriteAllText(Path.Combine(dir.FullName,"rollout-wrong.jsonl"),Header("unknown-user","team")+context+count);
+            File.WriteAllText(Path.Combine(dir.FullName,"rollout-no-id.jsonl"),context+count);
+            File.WriteAllText(Path.Combine(dir.FullName,"rollout-unscoped.jsonl"),Header("local-user","team").Replace("true","false")+context+count);
+            var combined=usage.Read(homes,owners);
+            if(combined.Length!=3 || combined.Single(b=>b.profile=="managed").input!=40 || combined.Sum(b=>b.input)!=300060)
+                throw new Exception("Account matching or duplicate session");
+            var result=new JavaScriptSerializer().Serialize(combined);
+            if(result.Contains("local-user") || result.Contains("personal")) throw new Exception("Account ID leaked");
+            owners.Remove(Tuple.Create("local-user","personal"));
+            owners[Tuple.Create("local-user","team")]="pc";
+            var switched=usage.Read(new[]{root},owners).Single();
+            if(switched.profile!="pc" || switched.input!=20) throw new Exception("Stale owner after switch");
+            owners[Tuple.Create("unknown-user","team")]="added";
+            if(usage.Read(new[]{root},owners).Single(b=>b.profile=="added").input!=20)
+                throw new Exception("Previously excluded account was not rescanned");
+            Console.WriteLine("PASS linked homes, account-scoped headers, fork ownership, deduplication and switched profiles");
+        } finally {
+            foreach(var f in dir.GetFiles()) f.Delete();
+            foreach(var f in archive.GetFiles()) f.Delete();
+            dir.Delete();archive.Delete();Directory.Delete(managed);Directory.Delete(root);
+        }
     }
 }

@@ -1,13 +1,19 @@
+export function profileDays(p){
+  const days=new Map()
+  for(const {startDate:date,tokens} of p.days||[]){
+    if(!/^\d{4}-\d\d-\d\d$/.test(date)||!Number.isFinite(Date.parse(date))||days.has(date)||!Number.isSafeInteger(tokens)||tokens<0)continue
+    days.set(date,tokens)
+  }
+  return days
+}
+
 export function totals(rows,range=28){
   const profiles=rows.filter(p=>!p.duplicate)
   const counted=profiles.filter(p=>p.tokens!=null)
   const total=counted.reduce((sum,p)=>sum+BigInt(p.tokens),0n)
   const byDate=new Map()
   for(const p of counted){
-    const seen=new Set()
-    for(const {startDate:date,tokens} of p.days||[]){
-      if(!/^\d{4}-\d\d-\d\d$/.test(date)||!Number.isFinite(Date.parse(date))||seen.has(date)||!Number.isSafeInteger(tokens)||tokens<0)continue
-      seen.add(date)
+    for(const [date,tokens] of profileDays(p)){
       const d=byDate.get(date)||{date,tokens:0,profiles:0}
       d.tokens+=tokens
       d.profiles++

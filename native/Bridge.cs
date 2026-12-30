@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Threading;
@@ -100,10 +101,9 @@ sealed class Bridge
             if(readingModels) { Reply(new {request,error="Already reading local model usage."}); return; }
             readingModels=true;
             try {
-                var home=Environment.GetEnvironmentVariable("CODEX_HOME");
-                if(String.IsNullOrEmpty(home) || !Path.IsPathRooted(home))
-                    home=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),".codex");
-                var buckets=await Task.Run(()=>models.Read(home));
+                Dictionary<Tuple<string,string>,string> owners;
+                var homes=profiles.UsageHomes(out owners);
+                var buckets=await Task.Run(()=>models.Read(homes,owners));
                 Reply(new {request,result=buckets});
             } catch(Exception) { Reply(new {request,error="Unable to read local Codex usage."}); }
             finally { readingModels=false; }
