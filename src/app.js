@@ -278,16 +278,17 @@ function spark(p){
   return `<div class="spark" style="--ink:${color(p)}" aria-label="Recent daily activity">${history.map(d=>`<b style="height:${d.tokens?Math.max(10,Math.round(100*d.tokens/peak)):5}%"></b>`).join('')}</div>`
 }
 function table(list,total){
-  const limits=page==='Profiles'
-  return `<table><thead><tr><th>Account</th><th>Last sync</th>${limits?'<th>Remaining · reset</th>':'<th class="recent">Last 28 days</th>'}<th class="share">Share</th><th>Lifetime tokens</th><th aria-label="Options"></th></tr></thead>
+  const recent=page==='Overview'
+  return `<table><thead><tr><th>Account</th><th>Quota left · resets in</th><th>Last sync</th>${recent?'<th class="recent">Last 28 days</th>':''}<th class="share">Share</th><th>Lifetime tokens</th><th aria-label="Options"></th></tr></thead>
     <tbody>${list.map(p=>{
     const i=rows.indexOf(p),count=p.tokens!=null&&!p.duplicate,percent=count&&total?Number((BigInt(p.tokens)*1000n+total/2n)/total)/10:0
     const state=p.duplicate?'Already counted':p.error?count?'Saved count':'Unavailable':count?'Synced':'Checking'
     return `<tr><td><button data-filter="${i}" class="plain" ${p.duplicate?'disabled':''}>${who(p)}</button>${p.id!=='pc'?`<button data-open="${i}" class="plain link launch" ${pending?'disabled':''}>Open Codex ${icon('ArrowUpRight')}</button>`:''}</td>
+      <td>${p.duplicate?'—':`<button class="rowLimits" data-limits="${i}" aria-haspopup="dialog" title="View limits and usage for ${esc(label(p))}">${quotaSummary(p)}</button>`}</td>
       <td><span class="state ${p.error||p.duplicate?'warn':''}">${state}</span>${p.updated?`<small>${new Date(p.updated).toLocaleString('en-US',{month:'short',day:'numeric',hour:'numeric',minute:'2-digit'})}</small>`:''}</td>
-      ${limits?`<td class="rowLimits" data-limits="${i}">${quotaSummary(p)}</td>`:`<td class="recent">${spark(p)}</td>`}<td class="share">${!count||!total?'—':`<div><span><b style="width:${percent}%;background:${color(p)}"></b></span>${percent}%</div>`}</td>
+      ${recent?`<td class="recent">${spark(p)}</td>`:''}<td class="share">${!count||!total?'—':`<div><span><b style="width:${percent}%;background:${color(p)}"></b></span>${percent}%</div>`}</td>
       <td class="amount">${count?num(BigInt(p.tokens)):'—'}</td><td><button class="icon" data-manage="${i}" aria-label="Manage ${esc(label(p))}" ${pending?'disabled':''}>${icon('Ellipsis')}</button></td></tr>
-      ${p.error?`<tr class="issue"><td colspan="6">${esc(p.error)}</td></tr>`:''}`
+      ${p.error?`<tr class="issue"><td colspan="${recent?7:6}">${esc(p.error)}</td></tr>`:''}`
     }).join('')}</tbody></table>`
 }
 function options(values,selected,attr){
@@ -363,10 +364,14 @@ function pollLocal(){
   refreshActivity()
 }
 const remaining=w=>Math.max(0,100-w.usedPercent)+'%'
-function quotaSummary(p){
-  if(p.duplicate)return 'Already counted'
-  if(!quotas(p).length)return '<small>Unavailable</small>'
-  return p.limits.map(w=>`<div title="${new Date(w.resetsAt*1000).toLocaleString()}">${windowName(w.windowDurationMins)} · ${w.resetsAt*1000<=Date.now()?'Refresh due':`<b class="${w.usedPercent>=90?'warn':''}">${remaining(w)}</b> · ${duration(w.resetsAt)}`}</div>`).join('')
+function quotaSummary(p,full=false){
+  return quotas(p).map(w=>{
+    const name=windowName(w.windowDurationMins)
+    if(w.resetsAt*1000<=Date.now())return `<span class="quota">${name}<small>${full?'Refresh to check reset':'Refresh due'}</small></span>`
+    return `<span class="quota ${w.usedPercent>=90?'warn':''}" title="Resets ${new Date(w.resetsAt*1000).toLocaleString()}">
+      <span>${name}</span><progress max="100" value="${100-w.usedPercent}" aria-label="${name} remaining quota"></progress>
+      <b>${remaining(w)}${full?' left':''}</b><small>${full?'Resets in ':''}${duration(w.resetsAt)}</small></span>`
+  }).join('')||`<small>${full?'Codex didn’t return a current limit.':'Unavailable'}</small>`
 }
 const windowName=m=>m%1440===0?m/1440+'d':m%60===0?m/60+'h':m+'m'
 function duration(epoch){
@@ -392,7 +397,8 @@ function refreshActivity(){
     box.querySelector('#viewLive').title=limit?label(rows.find(p=>p.limits?.includes(limit)))+' · '+windowName(limit.windowDurationMins)+' window · Resets in '+duration(limit.resetsAt):'View account limits and recent sessions'
   }
   if(dialog.open&&$('#limitRows')){
-    $('#limitRows').innerHTML=limitRows()
+    const panel=$('#limitRows')
+    panel.innerHTML=limitRows(panel.dataset.profile)
     $('#refreshLimits').disabled=!!pending
     $('#limitStatus').textContent=pending?'Refreshing…':fault
   }
@@ -402,21 +408,18 @@ function dateText(ms){
   const stamp=new Date(ms).toISOString().slice(0,10)
   return stamp===new Date().toISOString().slice(0,10)?time(ms):date(stamp)
 }
-function limitRows(){
-  const list=page==='Profiles'?rows:current()
+function limitRows(profileKey){
+  const list=profileKey?rows.filter(p=>key(p)===profileKey):page==='Profiles'?rows:current()
   return list.filter(p=>!p.duplicate).map(p=>{
     const {latest,today}=activity([p],localUsage,live)
-    const limits=quotas(p).map(w=>{
-      const expired=w.resetsAt*1000<=Date.now()
-      return `<div class="quota ${w.usedPercent>=90&&!expired?'warn':''}"><span>${windowName(w.windowDurationMins)} window</span>${expired?'<small>Refresh to check reset</small>':`<progress max="100" value="${Math.max(0,100-w.usedPercent)}" aria-label="${windowName(w.windowDurationMins)} remaining quota"></progress><b>${remaining(w)} left</b><small title="${new Date(w.resetsAt*1000).toLocaleString()}">Resets in ${duration(w.resetsAt)}</small>`}</div>`
-    }).join('')||'<small>Codex didn’t return a current limit.</small>'
-    return `<div class="limitRow">${who(p)}${limits}
-      <small>${num(p.tokens!=null?today:null)} tokens today · ${latest?`${num(latest.sessionTokens)} in the latest session<br>${names(latest.model)} · ${new Date(latest.lastActive).toLocaleString()}`:'No local session recorded'}</small></div>`
-  }).join('')
+    return `<div class="limitRow">${who(p)}<div>${quotaSummary(p,true)}</div>
+      <small>${today!=null&&p.tokens!=null?num(today)+' tokens today · ':''}${latest?`${num(latest.sessionTokens)} in the latest session · ${names(latest.model)} · ${new Date(latest.lastActive).toLocaleString()}`:modelError?'Local scan failed':localUsage?'No local session recorded':'Checking local sessions…'}</small></div>`
+  }).join('')||'<p>This profile is no longer available.</p>'
 }
-function liveDialog(){
-  modal('Account limits & live usage',`<p>Codex reports each quota separately. Token counts come from sessions on this PC and update every 30 seconds. Today starts at midnight UTC.</p>
-    <div id="limitRows">${limitRows()}</div>
+function liveDialog(p){
+  modal('Account limits & live usage',`<p>Each bar shows the allowance left for that window.</p>
+    <div id="limitRows" data-profile="${p?esc(key(p)):''}"></div>
+    <small>Codex limits refresh every 10 minutes. Local usage updates every 30 seconds. Days start at midnight UTC.</small>
     <div class="actions"><small id="limitStatus" role="status"></small><button id="refreshLimits" ${pending?'disabled':''}>${icon('RefreshCw')}Refresh accounts</button></div>`)
   refreshActivity()
 }
@@ -661,6 +664,7 @@ document.addEventListener('click',e=>{
     return
   }
   if(id==='profileLimits'||id==='viewLive')return liveDialog()
+  if(d.limits!=null)return liveDialog(rows[+d.limits])
   if(id==='refreshLimits')return send('refresh')
   if(b.hasAttribute('data-rescan'))return scanModels(true)
   if(id==='modelLink'){if(page!=='Analytics')go('Analytics');$('#models').scrollIntoView();return}
@@ -746,7 +750,7 @@ function clearLight(){
 }
 document.addEventListener('pointermove',e=>{
   if(!motion.matches||e.pointerType==='touch')return
-  const target=e.target.closest('section,nav button,dialog')
+  const target=e.target.closest('section,dialog')
   if(target!==lit)clearLight()
   if(!target)return
   lit=target

@@ -164,7 +164,7 @@ td,th{border-bottom:1px solid var(--line);padding:14px 10px}
 th{font-size:13px;font-weight:500;color:var(--soft);padding-block:10px}
 td:first-child,th:first-child{padding-left:0;width:31%}
 td:last-child:not(:first-child),th:last-child{padding-right:0;width:42px}
-th:nth-child(5),.amount{text-align:right}
+th:nth-last-child(2),.amount{text-align:right}
 .amount{font-weight:650;font-size:17px;letter-spacing:-.025em}
 .who{gap:12px;text-align:left;line-height:1.46;min-width:0;font-size:15px;overflow-wrap:anywhere}
 .who small{text-transform:capitalize}
@@ -386,14 +386,13 @@ dialog:has(.workspaces[aria-busy=true]){animation:showChoices .16s ease-out}
 
 /* A pointer highlight sits behind content and never obscures chart interactions. */
 @media screen and (hover:hover) and (prefers-reduced-motion:no-preference) and (forced-colors:none){
-  section,nav button,dialog{isolation:isolate}
+  section,dialog{isolation:isolate}
   section{position:relative}
-  section::before,nav button::before,dialog::before{
+  section::before,dialog::before{
     content:"";position:absolute;inset:0;z-index:-1;pointer-events:none;border-radius:inherit;
-    background:radial-gradient(var(--radius,330px) circle at var(--mx,50%) var(--my,50%),color-mix(in srgb,var(--purple) 18%,transparent),transparent 95%);
+    background:radial-gradient(245px circle at var(--mx,50%) var(--my,50%),color-mix(in srgb,var(--purple) 5%,transparent),transparent 95%);
     opacity:0;transition:opacity .32s ease-out
   }
-  nav button{--radius:76px}
   .lit::before{opacity:1;transition-duration:.12s}
 }
 #live{display:grid;grid-template-columns:1fr 1.1fr 1.45fr 1.25fr;align-items:center;padding-block:17px;gap:12px}
@@ -405,16 +404,28 @@ dialog:has(.workspaces[aria-busy=true]){animation:showChoices .16s ease-out}
 #viewLive small{margin-bottom:5px}
 #viewLive b{font-size:15px;font-weight:600}
 #profileLimits{margin-bottom:12px;color:var(--purple)}
-.limitRow{padding:15px 0;border-block-start:1px solid var(--line)}
-.limitRow>small,.quota{margin-top:10px}
-.quota{display:flex;align-items:center;gap:10px;font-size:14px}
+dialog:has(#limitRows){width:min(760px,94vw)}
+.limitRow{display:grid;grid-template-columns:minmax(0,1fr) 55%;align-items:center;gap:12px 20px;padding:18px 0;border-block-start:1px solid var(--line)}
+.limitRow>small{grid-column:1/-1}
+#limitRows{border-bottom:1px solid var(--line);margin-bottom:16px}
+.quota{display:flex;align-items:center;gap:9px;font-size:14px;white-space:nowrap}
+.quota+.quota{margin-top:7px}
+.quota>span{min-width:2ch}
 .quota progress{flex:1;min-width:34px;appearance:none;height:7px}
 .quota progress::-webkit-progress-bar{background:var(--fill);border-radius:6px}
 .quota progress::-webkit-progress-value{background:var(--mint);border-radius:6px}
 .quota.warn progress::-webkit-progress-value{background:var(--warn)}
-.rowLimits{font-size:13px;white-space:nowrap}
-.rowLimits b:not(.warn){color:var(--mint)}
-.rowLimits div+div{margin-top:5px}
+.quota:not(.warn) b{color:var(--mint)}
+.quota b{min-width:7ch;text-align:right}
+.quota b+small{min-width:15ch}
+.rowLimits{display:block;width:clamp(166px,16vw,214px);border:0;padding:7px;margin:-7px;background:transparent;text-align:left}
+.rowLimits .quota{gap:7px;font-size:13px}
+.rowLimits .quota b{min-width:4ch}
+.rowLimits .quota small{font-size:12px;min-width:7ch}
+.rowLimits progress{height:5px}
+.accounts th:first-child,.accounts td:first-child{width:25%}
+.accounts .spark{width:clamp(75px,7vw,106px)}
+@media(max-width:1100px){.accounts th:first-child,.accounts td:first-child{width:30%}}
 .weeks .line>b{font-size:22px;color:var(--mint)}
 .weeks>small,.weeks p{margin-top:16px}
 .weekLine{display:grid;grid-template-columns:150px 1fr minmax(98px,16%);gap:16px;align-items:center;margin-top:16px;font-size:14px}
@@ -444,10 +455,15 @@ summary.inspectGrid:hover{background:var(--hover)}
 .inspectModel small{grid-column:1/-1}
 @media(max-width:950px){
   #live{grid-template-columns:1fr 1fr 1.25fr 1.2fr}
-  #live small,#viewLive b,.rowLimits{font-size:12px}
+  #live small,#viewLive b,.rowLimits .quota{font-size:12px}
   .profilePage th:first-child,.profilePage td:first-child{width:29%}
   .profilePage .amount{font-size:14px}
   .inspectGrid{font-size:13px}
 }
-@media(max-width:710px){#live{grid-template-columns:1fr 1fr}.rowLimits{white-space:normal}}
+@media(max-width:710px){
+  #live{grid-template-columns:1fr 1fr}
+  .limitRow{grid-template-columns:1fr}
+  .rowLimits{width:auto}
+  .rowLimits progress{display:none}
+}
 @media print{#inspect{display:none}}

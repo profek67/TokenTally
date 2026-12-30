@@ -1,5 +1,10 @@
 # Changelog
 
+## 4.5.1
+
+- See remaining Codex allowances and reset times beside each account on Overview and Profiles. Click a quota to view that account’s local usage and refresh its limits.
+- Soften the pointer highlight on panels and dialogs. Keep navigation tabs free of glow.
+
 ## 4.5.0
 
 - Compare remaining Codex limits and reset times in Profiles. Open Account limits on Overview to see individual accounts, today's local usage and the latest session model. The Windows tray includes usage and refresh shortcuts.

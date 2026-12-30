@@ -28,7 +28,7 @@ Open **Settings** from the top bar or press **Ctrl+,**. Themes apply immediately
 | Goal | Control | Effect |
 |---|---|---|
 | Inspect one account | **All profiles** or click a row | Filters Overview, Analytics, model costs, Records and Wrapped. |
-| Check available limits | **Profiles → Account limits & live usage** | Compare remaining percentages and reset times. Use **Refresh accounts** to check again. |
+| Check available limits | **Overview** or **Profiles** → click the quota beside a name | See reset times and local usage for that account. Open **Account limits & live usage** in Profiles to compare accounts. |
 | Change the active workspace | **Switch Codex** on Overview or Profiles, or **Ctrl+Shift+S** from any tab | Shows the choices offered by your CLI. Confirm before switching. Restart existing Codex sessions to pick up changes. |
 | Work under a different linked account | **Open Codex** under a linked profile on Overview or Profiles | Confirm to open that profile in its own desktop window. Check the displayed account before working. |
 | Rename, recolor or remove a profile | **…** on the row | Removing This PC leaves Codex signed in. Removing an added profile signs out its separate connection. |
