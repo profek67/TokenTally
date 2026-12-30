@@ -29,6 +29,7 @@ Open **Settings** from the top bar or press **Ctrl+,**. Themes apply immediately
 |---|---|---|
 | Inspect one account | **All profiles** or click a row | Filters Overview, Analytics, model costs, Records and Wrapped. |
 | Check available limits | **Overview** or **Profiles** → click the quota beside a name | See reset times and local usage for that account. Open **Account limits & live usage** in Profiles to compare accounts. |
+| Tune the app | **Settings** | Choose the chart range at launch, refresh cadence, tray privacy, low-quota alerts, pointer highlight and close behavior. |
 | Change the active workspace | **Switch Codex** on Overview or Profiles, or **Ctrl+Shift+S** from any tab | Shows the choices offered by your CLI. Confirm before switching. Restart existing Codex sessions to pick up changes. |
 | Work under a different linked account | **Open Codex** under a linked profile on Overview or Profiles | Confirm to open that profile in its own desktop window. Check the displayed account before working. |
 | Rename, recolor or remove a profile | **…** on the row | Removing This PC leaves Codex signed in. Removing an added profile signs out its separate connection. |
@@ -49,7 +50,7 @@ TokenTally reads [account/usage/read](https://learn.chatgpt.com/docs/app-server#
 - **On this PC** checks linked local sessions every 30 seconds. Today starts at midnight UTC. The latest session can span several days and shows its most recent model. Local counts never increase the official lifetime total.
 - **Forecast** uses at least three reported days, including partial ones. The optional custom estimate uses your own blended rate for profile totals. The weekly comparison pairs the same weekday for the same profile in consecutive weeks.
 - **Models & cost** uses the same profiles and dates as Reported usage. It scans connected Codex folders on this PC and matches each session to the user and workspace in its first header. Copies of a session count once. Use **Refresh** above or below the model table to rescan. This never changes the lifetime counter.
-- **Records** shows the peak day, active days, longest observed streak and token milestones. Unknown dates break streaks. The activity calendar lives in Analytics and covers 52 weeks through the latest reading.
+- **Records** shows the peak day, active days, longest observed streak and token milestones. Unknown dates break streaks. Select a top day to expand its account breakdown inline. The activity calendar lives in Analytics and covers 52 weeks through the latest reading.
 - **Cost inspector** opens from **Models & cost → Review daily counts**. Expand a date to check model usage, cached input, output and API cost. Conflicts shows where local counts exceed a daily report. Gaps shows missing counts and prices. Local costs overlap the projected total. Never add the two together.
 - **Wrapped** lets you share a lifetime, 7-day, 28-day, month, year or all-reported recap. Use the arrows to browse periods. Choose from six artworks including Bloom and Ribbon. Cards and copied summaries include the peak date and mark partial coverage while keeping emails, names and workspaces private.
 - **Alerts** use the combined reported total for the UTC day or month. They depend on refresh timing, reporting delays and Windows notification settings. Settings also offers dark, light and system themes.

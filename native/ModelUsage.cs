@@ -44,12 +44,14 @@ sealed class ModelUsage
     {
         Live=new Session[0];
         if(owners.Count==0) { files.Clear(); return new Bucket[0]; }
+        var seen=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var sessions=new Dictionary<string,Rollout>(StringComparer.OrdinalIgnoreCase);
         foreach(var home in homes) {
             var dir=new DirectoryInfo(home);
             if(!dir.Exists || (dir.Attributes & FileAttributes.ReparsePoint)!=0) continue;
             foreach(var folder in new[]{"sessions","archived_sessions"})
                 foreach(var file in Find(new DirectoryInfo(Path.Combine(home,folder)),4)) {
+                    seen.Add(file.FullName);
                     Rollout state,previous;
                     bool compressed=file.Extension.Equals(".zst",StringComparison.OrdinalIgnoreCase);
                     if(!files.TryGetValue(file.FullName,out state) || (compressed
@@ -69,6 +71,7 @@ sealed class ModelUsage
                         sessions[state.id]=state;
                 }
         }
+        foreach(var path in files.Keys.Where(path=>!seen.Contains(path)).ToArray()) files.Remove(path);
         var results=new Dictionary<string,Bucket>();
         var latest=new Dictionary<string,Session>();
         foreach(var state in sessions.Values) {

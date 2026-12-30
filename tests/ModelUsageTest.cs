@@ -1,7 +1,9 @@
 using System;
 using System.Collections.Generic;
+using System.Collections;
 using System.IO;
 using System.Linq;
+using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Web.Script.Serialization;
@@ -76,6 +78,11 @@ class ModelUsageTest
             if(usage.Read(homes,owners).Sum(b=>b.input)!=300060) throw new Exception("Truncated compressed data was used");
             File.WriteAllBytes(packed,bytes);
             if(usage.Read(homes,owners).Sum(b=>b.input)!=300101) throw new Exception("Repaired session not rescanned");
+            var cached=(IDictionary)typeof(ModelUsage).GetField("files",BindingFlags.Instance|BindingFlags.NonPublic).GetValue(usage);
+            if(!cached.Contains(packed)) throw new Exception("Compressed session was not cached");
+            File.Delete(packed);
+            usage.Read(homes,owners);
+            if(cached.Contains(packed)) throw new Exception("Removed session stayed in memory");
             Console.WriteLine("PASS compressed history, duplicate copies, corrupt archives and rescan");
             owners.Remove(Tuple.Create("local-user","personal"));
             owners[Tuple.Create("local-user","team")]="pc";

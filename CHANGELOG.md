@@ -1,5 +1,13 @@
 # Changelog
 
+## 4.5.2
+
+- Added a themed tray dashboard with account limits, Settings, privacy mode and direct refresh controls.
+- Added Settings for pointer highlight, launch chart range, tray details, keep-running behavior, refresh cadence and low-quota alerts.
+- Reduced chart work during range changes and kept navigation alignment stable while switching sections.
+- Records day details now expand inline instead of opening a centered account popup.
+- Lowered hidden WebView2 memory targets and pruned local session cache entries after files are removed.
+
 ## 4.5.1
 
 - See remaining Codex allowances and reset times beside each account on Overview and Profiles. Click a quota to view that account’s local usage and refresh its limits.

@@ -16,7 +16,8 @@ function draw(){
 const esc=v=>String(v??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;')
 const num=n=>n==null?'—':n.toLocaleString('en-US')
 const short=n=>n==null?'—':n.toLocaleString('en-US',{notation:'compact',maximumFractionDigits:1})
-const date=(d,year=false)=>d?new Date(d+'T00:00Z').toLocaleDateString('en-US',{month:'short',day:'numeric',year:year?'numeric':undefined,timeZone:'UTC'}):'—'
+const dateLabels=[undefined,'numeric'].map(year=>new Intl.DateTimeFormat('en-US',{month:'short',day:'numeric',year,timeZone:'UTC'}))
+const date=(d,year=false)=>d?dateLabels[year?1:0].format(Date.parse(d+'T00:00Z')):'—'
 const span=days=>days.length?date(days[0].date,true)+' – '+date(days.at(-1).date,true):'No daily history'
 const main=$('#main'),dialog=$('dialog'),content=$('#content'),host=window.chrome?.webview
 const pages={Overview:'LayoutDashboard',Analytics:'ChartNoAxesCombined',Profiles:'UsersRound',Records:'Trophy',Wrapped:'Sparkles',Settings:'Settings2'}
@@ -25,6 +26,16 @@ let page='Overview',rows=[],filter='',range=28,unit='Day',pending=null,counter=0
 let previous='Overview',query='',order='default'
 let hidden=localStorage.private==='on'
 const prefs=JSON.parse(localStorage.getItem('settings4')||'{}')
+if([7,28,90,0].includes(prefs.startRange))range=prefs.startRange
+const refreshMinutes=()=>[0,5,10].includes(prefs.refreshMinutes)?prefs.refreshMinutes:10
+let refreshTimer
+function scheduleRefresh(){
+  clearInterval(refreshTimer)
+  const minutes=refreshMinutes()
+  if(minutes)refreshTimer=setInterval(()=>{
+    if(!pending&&(!dialog.open||$('#limitRows'))&&rows.length)send('refresh')
+  },minutes*60000)
+}
 const key=p=>p.key||p.id
 const profile=p=>prefs[key(p)]||{}
 const label=(p,visible=!hidden)=>!visible||!p.email?(p.id==='pc'?'This PC':'Profile '+(rows.indexOf(p)+1)):profile(p).name||p.email
@@ -84,9 +95,15 @@ function send(action,id){
 host?.addEventListener('message',({data})=>{
   if(data.trayAction){
     if(data.trayAction==='scan')return pollLocal()
-    if(dialog.open||pending)return
+    if(dialog.open&&!$('#limitRows'))return
+    if(data.trayAction==='refresh'){
+      if(!pending)send('refresh')
+      return
+    }
+    if(dialog.open)dialog.close()
     if(data.trayAction==='analytics')go('Analytics')
-    if(data.trayAction==='refresh')send('refresh')
+    if(data.trayAction==='settings'&&page!=='Settings')go('Settings')
+    if(data.trayAction==='limits')liveDialog(null,true)
     return
   }
   if(modelRequest&&data.request===modelRequest){
@@ -144,7 +161,7 @@ host?.addEventListener('message',({data})=>{
     }
     rows=data.result
     fault=''
-    if(action==='list'){send('refresh');return}
+    if(action==='list'){send('refresh');tray();return}
     if(action==='activate'){filter='';notice('Codex selection updated. Restart open Codex sessions.')}
     if(action==='add'||action==='local'){filter='';notice('Profile connected')}
     if(action==='remove')notice('Profile removed')
@@ -170,12 +187,32 @@ function tray(){
       prefs[period+'Sent']=stamp
     }
   }
+  if(prefs.lowQuota){
+    const sent=Object.fromEntries(Object.entries(prefs.quotaSent||{}).filter(([,reset])=>reset*1000>Date.now()))
+    for(const p of rows){
+      if(p.duplicate||p.tokens==null)continue
+      for(const w of quotas(p)){
+        const id=key(p)+'/'+w.windowDurationMins
+        if(w.resetsAt*1000<=Date.now()||100-w.usedPercent>prefs.lowQuota||sent[id]===w.resetsAt)continue
+        sent[id]=w.resetsAt
+        if(!alerts.includes('Low Codex quota. Check Account limits.'))alerts.push('Low Codex quota. Check Account limits.')
+      }
+    }
+    prefs.quotaSent=sent
+  }
   if(alerts.length){localStorage.settings4=JSON.stringify(prefs);notice(alerts.join(' '))}
   const {today:local,latest,limit}=activity(rows,localUsage,live)
-  host?.postMessage({action:'tray',total:t.counted?num(t.total):'Unavailable',alert:alerts.join(' '),
-    today:local==null?'—':num(local)+(modelError?' (saved)':''),
-    session:latest?num(latest.sessionTokens)+(modelError?' (saved)':''):'—',
-    limits:limit?remaining(limit)+' left · '+duration(limit.resetsAt)+' to reset':'Unavailable'})
+  const hideUsage=prefs.showTray===false
+  const status=modelError?'Scan failed':!t.counted?'No profiles':'Scanning…'
+  const saved=modelError?' (saved)':''
+  host?.postMessage({action:'tray',hideUsage,closeToTray:!!prefs.closeToTray,
+    alert:hideUsage&&alerts.length?'A usage alert is ready in TokenTally.':alerts.join(' '),
+    ...hideUsage?{}:{
+      total:t.counted?num(t.total):pending?'Checking…':'Unavailable',
+      today:local==null?status:num(local)+saved,
+      session:latest?num(latest.sessionTokens)+saved:localUsage&&!modelError?'No session':status,
+      limits:limit?remaining(limit)+' left · '+duration(limit.resetsAt)+' to reset':'Unavailable'
+    }})
 }
 let showNames=false
 function workspaceName(i){
@@ -212,21 +249,44 @@ function filterModal(){
   ${rows.map((p,i)=>`<button data-filter="${i}" ${p.duplicate?'disabled':''}>${who(p)}${filter===key(p)?icon('Check'):''}</button>`).join('')}</div>`)
 }
 function settings(view){
-  view.innerHTML=`<form id="prefs"><section>
-    <div><div><h2>Appearance</h2><p>System follows your Windows theme.</p></div>
-    <div class="themes" role="radiogroup" aria-label="Appearance">${['dark','light','system'].map((v,i)=>`<label><input type="radio" name="theme" value="${v}" ${(prefs.theme||'dark')===v?'checked':''}>${icon(['Moon','Sun','Monitor'][i])}${v}</label>`).join('')}</div></div>
-    <div><div><h2>Usage alerts</h2><p>Get notified once per UTC day or month across all profiles. Keep TokenTally open or minimized.</p></div>
-    <div class="fields">${['daily','monthly'].map(k=>`<label>${k==='daily'?'Daily':'Monthly'} tokens<input type="number" min="1" max="9007199254740991" name="${k}" value="${prefs[k]||''}" placeholder="Off"><small id="${k}Hint"></small></label>`).join('')}</div></div>
-    <div><div><h2>Custom estimate</h2><p>Optional blended rate for profile totals. Models & cost uses OpenAI rates independently.</p></div>
-    <label>USD per million tokens<input type="number" min="0.000001" max="1000000" step="any" name="rate" value="${prefs.rate||''}" placeholder="Off"><small id="rateHint"></small></label></div>
-  </section><p>Changes save automatically. Clear a value to turn it off.</p></form>`
+  const toggle=(k,name,help,on)=>`<label class="prefToggle"><span>${name}<small>${help}</small></span>
+    <input type="checkbox" role="switch" name="${k}" ${on?'checked':''}></label>`
+  const choices=(k,name,values,selected)=>`<div class="themes" role="radiogroup" aria-label="${name}">
+    ${values.map(([v,text])=>`<label><input type="radio" name="${k}" value="${v}" ${v===selected?'checked':''}>${text}</label>`).join('')}</div>`
+  view.innerHTML=`<form id="prefs">
+    <section><h2>${icon('Palette')}Appearance</h2>
+      ${choices('theme','Appearance',[['dark',icon('Moon')+'Dark'],['light',icon('Sun')+'Light'],['system',icon('Monitor')+'System']],prefs.theme||'dark')}
+      ${toggle('glow','Pointer highlight','Add a soft light to panels as the pointer moves.',prefs.glow!==false)}
+      <h3>Chart range at launch</h3>
+      ${choices('startRange','Chart range at launch',[[7,'7 days'],[28,'28 days'],[90,'90 days'],[0,'All']],prefs.startRange??28)}
+    </section>
+    <section><h2>${icon('Monitor')}Windows tray</h2>
+      ${toggle('showTray','Show usage in the tray','Include token counts and remaining quota.',prefs.showTray!==false)}
+      ${toggle('closeToTray','Keep running when closed','Use Quit in the tray to exit and install updates.',prefs.closeToTray)}
+      <h3>Account refresh</h3>
+      ${choices('refreshMinutes','Account refresh',[[5,'5 min'],[10,'10 min'],[0,'Manual']],refreshMinutes())}
+      <small>Accounts also refresh at launch. Limits expire after 15 minutes without a refresh.</small>
+    </section>
+    <section><h2>${icon('Target')}Usage alerts</h2>
+      <div class="fields">${['daily','monthly'].map(k=>`<label>${k==='daily'?'Daily':'Monthly'} tokens<input type="number" min="1" max="9007199254740991" name="${k}" value="${prefs[k]||''}" placeholder="Off"><small id="${k}Hint"></small></label>`).join('')}</div>
+      <h3>Alert when quota falls to</h3>
+      ${choices('lowQuota','Low quota alert',[[0,'Off'],[5,'5%'],[10,'10%'],[20,'20%']],prefs.lowQuota||0)}
+      <small>Once per account and limit window. Daily and monthly totals combine all profiles in UTC.</small>
+    </section>
+    <section><h2>${icon('Coins')}Custom estimate</h2>
+      <label>USD per million tokens<input type="number" min="0.000001" max="1000000" step="any" name="rate" value="${prefs.rate||''}" placeholder="Off"><small id="rateHint"></small></label>
+      <p>Your rate applies to reported usage in Analytics. Models &amp; cost uses OpenAI rates separately.</p>
+    </section>
+    <small>Changes save automatically. Clear a number to turn it off.</small></form>`
   const form=$('#prefs')
   form.oninput=preview
   form.onchange=({target})=>{
     if(!target.validity.valid)return
     const k=target.name
-    prefs[k]=k==='theme'?target.value:Number(target.value)
+    prefs[k]=target.type==='checkbox'?target.checked:k==='theme'?target.value:Number(target.value)
     if(k==='daily'||k==='monthly')delete prefs[k+'Sent']
+    if(k==='glow')clearLight()
+    if(k==='refreshMinutes')scheduleRefresh()
     localStorage.settings4=JSON.stringify(prefs)
     theme()
     tray()
@@ -330,6 +390,7 @@ function change(list){
   if(!delta)return ''
   return `<small class="trend"><b>${delta.percent>0?'+':''}${delta.percent}%</b> vs previous ${range} days · ${delta.days} matched ${delta.days===1?'day':'days'}</small>`
 }
+const periodStats=s=>`<div>${short(s.reported?s.sum:null)}<small>Reported tokens</small></div><div>${s.reported?s.active+' / '+s.reported:'—'}<small>Active days</small></div><div>${short(s.avg)}<small>Daily average</small></div>`
 function overview(t,s,list){
   const state=pending?'Refreshing…':fault||t.missing||t.stale?'Check profiles':t.counted?'Up to date':'No profiles'
   const value=t.counted?num(t.total):'—'
@@ -338,10 +399,10 @@ function overview(t,s,list){
     <div class="inline"><h2>Lifetime tokens</h2>${tool('info','Info','About token counts')}</div>
     <div class="figure"><strong id="total" style="--size:${Math.min(14,146/value.length)}cqw">${value}</strong>${t.counted?tool('copy','Copy','Copy total'):''}</div>
     <p class="scope">${t.counted} profile${t.counted===1?'':'s'} counted${t.missing?' · '+t.missing+' unavailable':''}${t.stale?' · '+t.stale+' saved':''}</p>
-    <div class="minis"><div>${short(s.reported?s.sum:null)}<small>Reported tokens</small></div><div>${s.reported?s.active+' / '+s.reported:'—'}<small>Active days</small></div><div>${short(s.avg)}<small>Daily average</small></div></div>
+    <div class="minis">${periodStats(s)}</div>
     <div class="line"><span class="sync ${pending?'working':fault||t.missing||t.stale?'warn':''}">${icon(pending?'RefreshCw':fault||t.missing||t.stale?'TriangleAlert':'Check')}${state}</span><button id="modelLink" class="plain link">Models & cost ${icon('ArrowUpRight')}</button></div>
   </div>
-  ${t.counted?`<div class="graph"><div class="line"><h2>Daily activity</h2>${ranges()}</div>${chart(t,false)}${change(list)}</div>`:`<div class="art">${$('#stack').innerHTML}</div>`}
+  ${t.counted?`<div class="graph"><div class="line"><h2>Daily activity</h2>${ranges()}</div><div id="activityPlot">${chart(t,false)}${change(list)}</div></div>`:`<div class="art">${$('#stack').innerHTML}</div>`}
   </section>
   ${t.counted?'<section id="live" aria-label="Live usage on this PC"></section>':''}
   <section class="accounts"><div class="line sub"><h2>${filter?'Selected profile':'Profiles'}</h2><button class="plain link" data-page="Profiles">Manage profiles ${icon('ArrowUpRight')}</button></div>
@@ -409,17 +470,17 @@ function dateText(ms){
   return stamp===new Date().toISOString().slice(0,10)?time(ms):date(stamp)
 }
 function limitRows(profileKey){
-  const list=profileKey?rows.filter(p=>key(p)===profileKey):page==='Profiles'?rows:current()
+  const list=profileKey?rows.filter(p=>key(p)===profileKey):page==='Profiles'||$('#limitRows').hasAttribute('data-all')?rows:current()
   return list.filter(p=>!p.duplicate).map(p=>{
     const {latest,today}=activity([p],localUsage,live)
     return `<div class="limitRow">${who(p)}<div>${quotaSummary(p,true)}</div>
       <small>${today!=null&&p.tokens!=null?num(today)+' tokens today · ':''}${latest?`${num(latest.sessionTokens)} in the latest session · ${names(latest.model)} · ${new Date(latest.lastActive).toLocaleString()}`:modelError?'Local scan failed':localUsage?'No local session recorded':'Checking local sessions…'}</small></div>`
   }).join('')||'<p>This profile is no longer available.</p>'
 }
-function liveDialog(p){
+function liveDialog(p,all=false){
   modal('Account limits & live usage',`<p>Each bar shows the allowance left for that window.</p>
-    <div id="limitRows" data-profile="${p?esc(key(p)):''}"></div>
-    <small>Codex limits refresh every 10 minutes. Local usage updates every 30 seconds. Days start at midnight UTC.</small>
+    <div id="limitRows" data-profile="${p?esc(key(p)):''}" ${all?'data-all':''}></div>
+    <small>${refreshMinutes()?'Codex limits refresh every '+refreshMinutes()+' minutes.':'Automatic account refresh is off.'} Local usage updates every 30 seconds. Days start at midnight UTC.</small>
     <div class="actions"><small id="limitStatus" role="status"></small><button id="refreshLimits" ${pending?'disabled':''}>${icon('RefreshCw')}Refresh accounts</button></div>`)
   refreshActivity()
 }
@@ -516,7 +577,7 @@ function analytics(t,s){
     ${metric('CalendarDays','Daily average',short(s.avg),'Per reported day')}
     ${metric('TrendingUp','30-day forecast',short(s.reported>=3?s.avg*30:null),s.reported>=3?'Daily average × 30':'Needs 3 reported days')}
     <div class="metric"><span>${icon('Coins')}<span id="costLabel">Projected API cost</span></span><strong id="localCost">—</strong><small><button class="plain link" id="modelLink"><span id="priceLink">Models & cost</span> ${icon('ArrowUpRight')}</button></small></div></div>
-    <div class="line"><small>${span(t.days)}</small>${options(['Day','Week','Month'],unit,'unit')}</div>${chart(t,true)}${change(current())}
+    <div class="line"><small>${span(t.days)}</small>${options(['Day','Week','Month'],unit,'unit')}</div><div id="activityPlot">${chart(t,true)}${change(current())}</div>
     <div class="line"><small>Forecast includes partial days and skips missing days.</small><button class="plain link" id="rate">${prefs.rate?'Custom estimate · '+price:'Set a custom rate'}</button></div></section>
     <section id="models"></section>
     ${weekly(t)}
@@ -532,6 +593,19 @@ function comparison(t){
 function breakdown(start,end=start){
   const days=totals(current(),0).days.filter(d=>d.date>=start&&d.date<=end)
   const s=summary(days)
+  if(page==='Records'){
+    const panel=document.querySelector('[data-day-detail="'+start+'"]')
+    const trigger=document.querySelector('[data-start="'+start+'"]')
+    if(!panel)return
+    const opening=panel.hidden
+    $$('.dayDetail').forEach(item=>item.hidden=true)
+    $$('[data-start]').forEach(item=>item.setAttribute('aria-expanded','false'))
+    if(!opening)return
+    panel.innerHTML=s.reported?'<strong>'+num(s.sum)+' reported tokens</strong><small>'+s.reported+' of '+days.length+' days reported. A dash means no reading.</small>'+comparison({days}):'<small>No profiles reported usage for this date.</small>'
+    panel.hidden=false
+    trigger?.setAttribute('aria-expanded','true')
+    return
+  }
   const models=page==='Analytics'?costReport(localUsage||[],current(),days).items:[]
   const local=models.length?`<h3>Matched models</h3>${models.map(m=>`<div class="rateLine"><b>${names(m.id)}</b>${num(m.total)} tokens</div>`).join('')}`:''
   modal(start===end?date(start,true):span(days),(s.reported?`<h3>${num(s.sum)} reported tokens</h3><p>${s.reported} of ${days.length} days reported. A dash means no reading.</p>${comparison({days})}`:'<p>No profiles reported usage for this date.</p>')+local)
@@ -545,7 +619,7 @@ function records(t,s){
   return `<section class="bests"><div class="line"><h2>Personal bests</h2><small>${span(t.days)}</small></div>
   <div class="metrics">${metric('Mountain','Peak day',short(s.peak?.tokens),date(s.peak?.date,true))}${metric('Flame','Longest streak',s.streak+' days','Current streak · '+run+' days')}${metric('CalendarDays','Active days',s.active,'Across saved history')}${metric('Trophy','Next milestone',target?short(target):'Complete',target?short(BigInt(target)-t.total)+' to go':'All goals reached')}</div>
   ${target&&t.counted?`<div class="milestone"><div class="line"><b>${num(t.total)} lifetime tokens</b><span>${(Number(t.total*1000n/BigInt(target))/10).toFixed(1)}% of ${short(target)}</span></div><progress value="${t.total}" max="${target}" aria-label="Lifetime milestone"></progress></div>`:''}</section>
-  ${top.length?`<section class="ranking"><div class="line"><h2>Top days</h2><small>Choose a day to see each profile</small></div>${top.map((d,i)=>`<button data-start="${d.date}"><span>${i+1}</span>${date(d.date,true)}<i><b style="width:${100*d.tokens/top[0].tokens}%"></b></i><small>${d.profiles}/${t.counted} profiles</small><strong>${num(d.tokens)}</strong>${icon('ArrowUpRight')}</button>`).join('')}</section>`:''}
+  ${top.length?`<section class="ranking"><div class="line"><h2>Top days</h2><small>Choose a day to see each profile</small></div>${top.map((d,i)=>`<button data-start="${d.date}" aria-controls="day-detail-${i}" aria-expanded="false"><span>${i+1}</span>${date(d.date,true)}<i><b style="width:${100*d.tokens/top[0].tokens}%"></b></i><small>${d.profiles}/${t.counted} profiles</small><strong>${num(d.tokens)}</strong>${icon('ArrowUpRight')}</button><div class="dayDetail" id="day-detail-${i}" data-day-detail="${d.date}" hidden></div>`).join('')}</section>`:''}
   <section class="achievements"><div class="line"><h2>Achievements</h2><small>${goals.filter(g=>g[2]).length} of ${goals.length} earned</small></div><div class="badges">${goals.map(([i,title,won,description])=>`<div class="${won?'won':''}">${icon(i)}<div><b>${title}</b><small>${description} · ${won?'Earned':'Locked'}</small></div></div>`).join('')}</div></section>`
 }
 
@@ -566,7 +640,12 @@ function render(){
   const list=current(),scope=filter?label(list[0]):'All profiles'
   const t=totals(list,page==='Records'||page==='Wrapped'?0:range)
   const s=summary(t.days)
-  $('nav').innerHTML=Object.entries(pages).map(([name,i])=>`<button data-page="${name}" ${name==='Settings'?'id="settings" aria-keyshortcuts="Control+," title="Settings (Ctrl+,)"':''} ${name===page?'aria-current="page"':''}>${icon(i)}<span>${name}</span></button>`).join('')
+  const nav=$('nav')
+  if(!nav.childElementCount)nav.innerHTML=Object.entries(pages).map(([name,i])=>`<button data-page="${name}" ${name==='Settings'?'id="settings" aria-keyshortcuts="Control+," title="Settings (Ctrl+,)"':''}>${icon(i)}<span>${name}</span></button>`).join('')
+  if(nav.querySelector('[aria-current]')?.dataset.page!==page){
+    nav.querySelector('[aria-current]')?.removeAttribute('aria-current')
+    nav.querySelector(`[data-page="${page}"]`).setAttribute('aria-current','page')
+  }
   $('.tools').innerHTML=tool('privacy',hidden?'EyeOff':'Eye',hidden?'Show details':'Hide details')
   if(page==='Settings'&&$('#prefs')){
     draw()
@@ -621,8 +700,11 @@ function render(){
   }
   if(pending)for(const el of $$('#refresh,#add,#local,#sessions,#locate,#csv,#print'))el.disabled=true
   draw()
+  bindChartKeys('.plot,.cells')
+}
+function bindChartKeys(selector){
   tip.hidden=true
-  for(const container of $$('.plot,.cells')){
+  for(const container of $$(selector)){
     const items=[...container.querySelectorAll('[data-tip]')]
     items.forEach((item,i)=>item.tabIndex=i===items.length-1?0:-1)
     container.onkeydown=e=>{
@@ -669,9 +751,23 @@ document.addEventListener('click',e=>{
   if(b.hasAttribute('data-rescan'))return scanModels(true)
   if(id==='modelLink'){if(page!=='Analytics')go('Analytics');$('#models').scrollIntoView();return}
   if(d.start)return breakdown(d.start,d.end)
-  if(d.page)return go(d.page)
-  if(d.range){range=Number(d.range);return render()}
-  if(d.unit){unit=d.unit;return render()}
+  if(d.page)return d.page===page?undefined:go(d.page)
+  if(d.range||d.unit){
+    if(b.getAttribute('aria-pressed')==='true')return
+    if(d.range)range=Number(d.range)
+    else unit=d.unit
+    // Only Analytics range changes affect the other panels (costs, models and comparisons).
+    if(page==='Analytics'&&d.range){
+      render()
+      $('[data-range][aria-pressed=true]').focus({preventScroll:true})
+      return
+    }
+    const list=current(),t=totals(list,range)
+    if(page==='Overview')$('.overview .minis').innerHTML=periodStats(summary(t.days))
+    for(const option of b.parentElement.children)option.setAttribute('aria-pressed',option===b)
+    $('#activityPlot').innerHTML=chart(t,page==='Analytics')+change(list)
+    return bindChartKeys('.plot')
+  }
   if(d.filter!=null){filter=d.filter==='-1'?'':key(rows[+d.filter]);dialog.close();return go(page==='Profiles'?'Overview':page)}
   if(d.cli!=null||d.open!=null){
     if(pending)return notice('Wait for the current sync to finish.')
@@ -718,8 +814,10 @@ function hover(e){
   tip.textContent=b.getAttribute('aria-label')
   tip.hidden=false
   const box=b.getBoundingClientRect()
-  tip.style.left=Math.max(8,Math.min(box.x+box.width/2-tip.offsetWidth/2,innerWidth-tip.offsetWidth-18))+'px'
-  tip.style.top=Math.max(6,box.y-tip.offsetHeight-6)+'px'
+  const width=tip.offsetWidth
+  const x=Math.max(8,Math.min(box.x+box.width/2-width/2,innerWidth-width-18))
+  const y=Math.max(6,box.y-tip.offsetHeight-6)
+  tip.style.transform=`translate(${x}px,${y}px)`
 }
 for(const evt of ['pointerover','focusin'])document.addEventListener(evt,hover)
 for(const evt of ['scroll','pointerleave','focusout'])document.addEventListener(evt,()=>tip.hidden=true)
@@ -749,8 +847,8 @@ function clearLight(){
   lit=null
 }
 document.addEventListener('pointermove',e=>{
-  if(!motion.matches||e.pointerType==='touch')return
-  const target=e.target.closest('section,dialog')
+  if(prefs.glow===false||!motion.matches||e.pointerType==='touch')return
+  const target=e.target.closest('.plot,.cells')?null:e.target.closest('section,dialog')
   if(target!==lit)clearLight()
   if(!target)return
   lit=target
@@ -767,5 +865,6 @@ window.addEventListener('blur',clearLight)
 document.addEventListener('scroll',clearLight,true)
 motion.addEventListener('change',clearLight)
 send('list')
+tray()
 setInterval(pollLocal,30000)
-setInterval(()=>{if(!pending&&(!dialog.open||$('#limitRows'))&&rows.length)send('refresh')},600000)
+scheduleRefresh()

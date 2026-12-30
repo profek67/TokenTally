@@ -11,7 +11,7 @@ using Microsoft.Web.WebView2.WinForms;
 
 [assembly: AssemblyTitle("TokenTally")]
 [assembly: AssemblyProduct("TokenTally")]
-[assembly: AssemblyVersion("4.5.1.0")]
+[assembly: AssemblyVersion("4.5.2.0")]
 
 static class App
 {
@@ -96,7 +96,7 @@ static class App
 #if SMOKE
         Application.Run(window);
 #else
-        RunWithTray(window);
+        RunWithTray(window,light);
 #endif
     }
 
@@ -113,17 +113,12 @@ static class App
         } catch(InvalidOperationException) { }
     }
 
-    static void TrayValue(string label,string value)
-    {
-        var item=tray.ContextMenuStrip.Items[label];
-        if(String.IsNullOrWhiteSpace(value) || value.Length>64 || value.Any(Char.IsControl)) value="—";
-        item.Text=label+"  ·  "+value;
-    }
+    static bool closeToTray;
 
-    static void RunWithTray(Form window)
+    static void RunWithTray(Form window,bool light)
     {
         using (var icon = new NotifyIcon())
-        using (var menu = new ContextMenuStrip())
+        using (var menu = new TrayMenu(window.Icon,light))
         using (var live = new Timer { Interval = 30000 })
         using (var timer = new Timer { Interval = 6 * 60 * 60 * 1000 }) {
             tray = icon;
@@ -136,15 +131,11 @@ static class App
                 window.WindowState = previous;
                 window.Activate();
             };
-            menu.ShowImageMargin=false;
-            foreach(var label in new[]{"Lifetime","Today (UTC)","Latest session","Limits"})
-                menu.Items.Add(new ToolStripLabel(label+"  ·  —") {
-                    Name=label, TextAlign=ContentAlignment.MiddleLeft, Padding=new Padding(8,3,8,3)
-                });
-            menu.Items.Add(new ToolStripSeparator());
             menu.Items.Add("Show TokenTally", null, restore);
+            menu.Items.Add("Account limits",null,(s,e)=>{ restore(s,e); TrayAction(window,"limits"); });
             menu.Items.Add("Open Analytics",null,(s,e)=>{ restore(s,e); TrayAction(window,"analytics"); });
             menu.Items.Add("Refresh usage",null,(s,e)=>TrayAction(window,"refresh"));
+            menu.Items.Add("Settings",null,(s,e)=>{ restore(s,e); TrayAction(window,"settings"); });
             menu.Items.Add(new ToolStripSeparator());
             icon.MouseClick += (s,e) => { if (e.Button == MouseButtons.Left) restore(s,e); };
             // The embedded browser can throttle timers while the window is hidden.
@@ -174,7 +165,14 @@ static class App
             timer.Tick += checkNow;
             window.Shown += checkNow;
             window.FormClosed += (s,e) => normalExit = e.CloseReason == CloseReason.UserClosing;
-            menu.Items.Add("Quit", null, (s,e) => window.Close());
+            bool quitting=false;
+            window.FormClosing += (s,e) => {
+                if(closeToTray && !quitting && e.CloseReason==CloseReason.UserClosing){
+                    e.Cancel=true;
+                    window.WindowState=FormWindowState.Minimized;
+                }
+            };
+            menu.Items.Add("Quit", null, (s,e) => { quitting=true; window.Close(); });
             icon.Visible = true;
             timer.Start();
             Application.Run(window);
@@ -198,6 +196,8 @@ static class App
         public string today { get; set; }
         public string session { get; set; }
         public string limits { get; set; }
+        public bool hideUsage { get; set; }
+        public bool closeToTray { get; set; }
     }
 
     static void UpdateWindow(Form window, WebView2 view, CoreWebView2WebMessageReceivedEventArgs e)
@@ -211,6 +211,7 @@ static class App
         if (info == null) return;
         if (info.action == "theme" && (info.theme == "light" || info.theme == "dark")) {
             ApplyTheme(window, info.theme == "light");
+            if(tray!=null) ((TrayMenu)tray.ContextMenuStrip).SetTheme(info.theme=="light");
             view.DefaultBackgroundColor = window.BackColor;
             try { File.WriteAllText(ThemeFile, info.theme); }
             catch (IOException) { }
@@ -218,12 +219,10 @@ static class App
             return;
         }
         if (tray == null || info.action != "tray") return;
-        TrayValue("Lifetime",info.total);
-        TrayValue("Today (UTC)",info.today);
-        TrayValue("Latest session",info.session);
-        TrayValue("Limits",info.limits);
-        if (!String.IsNullOrEmpty(info.total) && info.total.Length <= 35)
-            tray.Text = "TokenTally · " + info.total + " tokens";
+        closeToTray=info.closeToTray;
+        ((TrayMenu)tray.ContextMenuStrip).SetUsage(info.total,info.today,info.session,info.limits,info.hideUsage);
+        tray.Text = info.hideUsage || String.IsNullOrEmpty(info.total) || info.total.Length>35
+            ? "TokenTally" : "TokenTally · " + info.total;
         if (!String.IsNullOrWhiteSpace(info.alert) && info.alert.Length <= 240)
             tray.ShowBalloonTip(8000, "TokenTally", info.alert, ToolTipIcon.Info);
     }
@@ -257,6 +256,16 @@ static class App
             window.Controls.Add(view);
             await view.EnsureCoreWebView2Async(env);
             var web = view.CoreWebView2;
+            Action memoryTarget = () => {
+                try {
+                    web.MemoryUsageTargetLevel = window.Visible
+                        ? CoreWebView2MemoryUsageTargetLevel.Normal
+                        : CoreWebView2MemoryUsageTargetLevel.Low;
+                } catch (COMException) { }
+                catch (InvalidOperationException) { }
+            };
+            window.VisibleChanged += (s,e) => memoryTarget();
+            memoryTarget();
             web.Settings.AreDevToolsEnabled = false;
             web.Settings.AreDefaultContextMenusEnabled = false;
             web.Settings.AreHostObjectsAllowed = false;
@@ -276,7 +285,7 @@ static class App
             };
             var bridge = new Bridge(web, Root);
             web.WebMessageReceived += (s,e) => UpdateWindow(window,view,e);
-            window.FormClosing += (s, e) => bridge.Close();
+            window.FormClosing += (s, e) => { if(!e.Cancel) bridge.Close(); };
             web.Navigate(Home);
             view.Focus();
         }
