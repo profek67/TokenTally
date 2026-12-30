@@ -136,8 +136,10 @@ tbody tr:hover:not(.issue){background:color-mix(in srgb,var(--purple) 5%,transpa
 .coverage{border:0;padding:0;margin-bottom:19px}
 #models h3{margin:24px 0 4px}
 #models .accountCosts td:first-child{width:31%}
-#models .unmatched{margin-top:16px;padding:13px 16px;background:var(--fill);border-radius:9px}
-.unmatched small{margin-top:6px}
+#models .gapInfo{margin-top:18px;padding:16px 18px;background:var(--fill);border-radius:10px;font-size:14px}
+#models .gapInfo h3{margin:0 0 10px}
+.gapInfo .line{padding:3px 0}
+.gapInfo b{font-weight:600}
 #models td,#models th{text-align:right;width:auto;font-size:14px}
 #models tr>:first-child{text-align:left;overflow-wrap:anywhere}
 #models td:last-child{font-weight:650}

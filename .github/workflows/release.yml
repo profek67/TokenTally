@@ -37,13 +37,13 @@ jobs:
           & "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /codepage:65001 /out:build\ProfilesTest.exe /r:System.Web.Extensions.dll,System.Security.dll native\Profiles.cs tests\ProfilesTest.cs
           if ($LASTEXITCODE) { throw 'Test compilation failed' }
           ./build/ProfilesTest.exe
+      - name: Compile Windows app
+        run: ./native/build.ps1
       - name: Test local model usage
         run: |
           & "$env:WINDIR/Microsoft.NET/Framework64/v4.0.30319/csc.exe" /nologo /codepage:65001 /out:build\ModelUsageTest.exe /r:System.Web.Extensions.dll native\ModelUsage.cs tests\ModelUsageTest.cs
           if ($LASTEXITCODE) { throw "Usage test compilation failed" }
           ./build/ModelUsageTest.exe
-      - name: Compile Windows app
-        run: ./native/build.ps1
       - name: Verify updater safety and replacement
         run: ./tests/UpdaterTest.ps1
       - name: Publish tested EXE

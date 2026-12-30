@@ -11,12 +11,15 @@ using Microsoft.Web.WebView2.WinForms;
 
 [assembly: AssemblyTitle("TokenTally")]
 [assembly: AssemblyProduct("TokenTally")]
-[assembly: AssemblyVersion("4.4.0.0")]
+[assembly: AssemblyVersion("4.4.1.0")]
 
 static class App
 {
     [DllImport("dwmapi.dll")]
     static extern int DwmSetWindowAttribute(IntPtr hwnd, int attribute, ref int value, int size);
+
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    static extern IntPtr LoadLibraryEx(string path, IntPtr file, int flags);
 
     internal const string Home = "https://tokentally.invalid/";
     const string Headers = "Content-Type: text/html; charset=utf-8\r\nCache-Control: no-store\r\n" +
@@ -191,11 +194,22 @@ static class App
         var window = (Form)sender;
         try {
             Directory.CreateDirectory(Root);
-            foreach (var name in new[] { "WebView2Loader.dll", "WebView2-LICENSE.txt", "WebView2-NOTICE.txt" }) {
+            foreach (var name in new[] { "WebView2Loader.dll", "WebView2-LICENSE.txt", "WebView2-NOTICE.txt", "Zstd-LICENSE.txt", ModelUsage.ZstdDll }) {
                 var path = Path.Combine(Root, name);
                 var bytes = Read(name);
+                if (File.Exists(path) && (File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0)
+                    throw new IOException("Unexpected linked runtime file.");
                 if (!File.Exists(path) || !File.ReadAllBytes(path).SequenceEqual(bytes))
                     File.WriteAllBytes(path, bytes);
+                if (name == ModelUsage.ZstdDll) {
+                    // Hold the verified file against replacement until Windows loads it for the process lifetime.
+                    const int LoadLibrarySearchSystem32 = 0x800;
+                    using (File.Open(path, FileMode.Open, FileAccess.Read, FileShare.Read)) {
+                        if (!File.ReadAllBytes(path).SequenceEqual(bytes) ||
+                            LoadLibraryEx(path, IntPtr.Zero, LoadLibrarySearchSystem32) == IntPtr.Zero)
+                            throw new IOException("Unable to load the bundled Zstandard library.");
+                    }
+                }
             }
             CoreWebView2Environment.SetLoaderDllFolderPath(Root);
             var env = await CoreWebView2Environment.CreateAsync(null, Path.Combine(Root, "Profile"));

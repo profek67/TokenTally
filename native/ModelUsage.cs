@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Linq;
+using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.RegularExpressions;
 using System.Web.Script.Serialization;
@@ -20,7 +21,7 @@ sealed class ModelUsage
 
     sealed class Rollout
     {
-        public long offset, total;
+        public long offset, total, compressedSize;
         public DateTime modified;
         public string model, id;
         public Tuple<string,string> creator;
@@ -40,16 +41,19 @@ sealed class ModelUsage
             foreach(var folder in new[]{"sessions","archived_sessions"})
                 foreach(var file in Find(new DirectoryInfo(Path.Combine(home,folder)),4)) {
                     Rollout state,previous;
-                    if(!files.TryGetValue(file.FullName,out state) || file.Length<state.offset ||
-                        (file.Length==state.offset && file.LastWriteTimeUtc!=state.modified))
-                        files[file.FullName]=state=new Rollout {id=file.Name};
+                    bool compressed=file.Extension.Equals(".zst",StringComparison.OrdinalIgnoreCase);
+                    if(!files.TryGetValue(file.FullName,out state) || (compressed
+                        ? file.Length!=state.compressedSize || file.LastWriteTimeUtc!=state.modified
+                        : file.Length<state.offset || (file.Length==state.offset && file.LastWriteTimeUtc!=state.modified)))
+                        files[file.FullName]=state=new Rollout {id=compressed?Path.GetFileNameWithoutExtension(file.Name):file.Name};
                     if(state.creator!=null && !owners.ContainsKey(state.creator)) {
                         files.Remove(file.FullName);
                         continue;
                     }
                     try {
-                        if(file.Length>state.offset) Scan(file,state,owners);
-                    } catch(IOException) { continue; }
+                        if(compressed ? state.compressedSize==0 : file.Length>state.offset) Scan(file,state,owners,compressed);
+                    } catch(InvalidDataException) { files.Remove(file.FullName); continue; }
+                    catch(IOException) { continue; }
                     catch(UnauthorizedAccessException) { continue; }
                     if(state.offset>0 && (!sessions.TryGetValue(state.id,out previous) || state.offset>previous.offset))
                         sessions[state.id]=state;
@@ -66,18 +70,21 @@ sealed class ModelUsage
     static IEnumerable<FileInfo> Find(DirectoryInfo dir,int depth)
     {
         if(!dir.Exists || (dir.Attributes & FileAttributes.ReparsePoint)!=0) yield break;
-        foreach(var f in dir.GetFiles("rollout-*.jsonl"))
-            if((f.Attributes & FileAttributes.ReparsePoint)==0) yield return f;
+        foreach(var f in dir.GetFiles("rollout-*.jsonl*"))
+            if((f.Attributes & FileAttributes.ReparsePoint)==0 &&
+                (f.Name.EndsWith(".jsonl",StringComparison.OrdinalIgnoreCase) ||
+                 f.Name.EndsWith(".jsonl.zst",StringComparison.OrdinalIgnoreCase))) yield return f;
         if(depth>0) foreach(var child in dir.GetDirectories())
             foreach(var f in Find(child,depth-1)) yield return f;
     }
 
-    void Scan(FileInfo file,Rollout state,Dictionary<Tuple<string,string>,string> owners)
+    void Scan(FileInfo file,Rollout state,Dictionary<Tuple<string,string>,string> owners,bool compressed)
     {
         using(var stream=new FileStream(file.FullName,FileMode.Open,FileAccess.Read,FileShare.ReadWrite|FileShare.Delete,4096,FileOptions.SequentialScan)) {
             stream.Position=state.offset;
-            int len=0,n;
-            while((n=stream.Read(buffer,0,buffer.Length))>0) {
+            int len=0;
+            long position=state.offset;
+            foreach(int n in Blocks(stream,compressed)) {
                 int from=0;
                 while(from<n) {
                     int end=Array.IndexOf(buffer,(byte)'\n',from,n-from);
@@ -91,14 +98,61 @@ sealed class ModelUsage
                         files.Remove(file.FullName);
                         return;
                     }
-                    state.offset=stream.Position-n+end+1;
+                    state.offset=position+end+1;
                     len=0;
                     from=end+1;
                 }
+                position+=n;
             }
+            if(compressed) state.compressedSize=file.Length;
             state.modified=file.LastWriteTimeUtc;
         }
     }
+
+    // Decode archived sessions in bounded blocks. Never write decompressed history to disk.
+    IEnumerable<int> Blocks(Stream stream,bool compressed)
+    {
+        int n;
+        if(!compressed) {
+            while((n=stream.Read(buffer,0,buffer.Length))>0) yield return n;
+            yield break;
+        }
+        var source=new byte[65536];
+        var decoder=ZSTD_createDStream();
+        if(decoder==IntPtr.Zero) throw new InvalidDataException();
+        try {
+            ulong remaining=ZSTD_initDStream(decoder);
+            if(ZSTD_isError(remaining)!=0) throw new InvalidDataException();
+            long decoded=0;
+            while((n=stream.Read(source,0,source.Length))>0) {
+                ulong consumed=0,written;
+                do {
+                    written=0;
+                    remaining=ZSTD_decompressStream_simpleArgs(decoder,buffer,(ulong)buffer.Length,ref written,source,(ulong)n,ref consumed);
+                    decoded+=(long)written;
+                    if(ZSTD_isError(remaining)!=0 || decoded>4L*1024*1024*1024) throw new InvalidDataException();
+                    if(written>0) yield return (int)written;
+                } while(consumed<(ulong)n || (remaining!=0 && written==(ulong)buffer.Length));
+            }
+            if(remaining!=0) throw new InvalidDataException();
+        } finally {
+            ZSTD_freeDStream(decoder);
+        }
+    }
+
+    // Windows x64 size_t is 64-bit.
+    internal const string ZstdDll="TokenTally.Zstd.1.6.0.dll";
+    [DefaultDllImportSearchPaths(DllImportSearchPath.SafeDirectories)]
+    [DllImport(ZstdDll,CallingConvention=CallingConvention.Cdecl)] static extern IntPtr ZSTD_createDStream();
+    [DefaultDllImportSearchPaths(DllImportSearchPath.SafeDirectories)]
+    [DllImport(ZstdDll,CallingConvention=CallingConvention.Cdecl)] static extern ulong ZSTD_initDStream(IntPtr decoder);
+    [DefaultDllImportSearchPaths(DllImportSearchPath.SafeDirectories)]
+    [DllImport(ZstdDll,CallingConvention=CallingConvention.Cdecl)] static extern ulong ZSTD_decompressStream_simpleArgs(
+        IntPtr decoder,[Out] byte[] dst,ulong capacity,ref ulong written,byte[] src,ulong size,ref ulong consumed);
+    [DefaultDllImportSearchPaths(DllImportSearchPath.SafeDirectories)]
+    [DllImport(ZstdDll,CallingConvention=CallingConvention.Cdecl)] static extern uint ZSTD_isError(ulong result);
+    [DefaultDllImportSearchPaths(DllImportSearchPath.SafeDirectories)]
+    [DllImport(ZstdDll,CallingConvention=CallingConvention.Cdecl)] static extern ulong ZSTD_freeDStream(IntPtr decoder);
 
     static long Count(Json obj,string key)
     {

@@ -336,7 +336,8 @@ function showModels(){
   const box=$('#models')
   if(!box)return
   const list=current(),{days}=totals(list,range)
-  const {items,total,dollars,credits,priced,credited,byProfile,reported,missing,conflicts,unmatched}=costReport(localUsage||[],list,days)
+  const {items,total,dollars,credits,priced,credited,byProfile,reported,missing,conflicts,unmatched,
+    projected,gapCost,periodTokens,unestimated}=costReport(localUsage||[],list,days)
   const expanded=box.querySelector('details')?.open
   const refresh=`${icon('RefreshCw')}${modelRequest?'Refreshing…':'Refresh'}`
   const busy=modelRequest?'disabled class="working"':''
@@ -347,10 +348,11 @@ function showModels(){
   const decimal=n=>n.toLocaleString('en-US',{maximumFractionDigits:3})
   const percent=priced===reported?'100':Math.min(99.9,Math.round(1000*priced/reported)/10)
   const noRecord=reported-total-conflicts
-  const reasons=[noRecord?num(noRecord)+' without a matching local record':'',total-priced?num(total-priced)+' without an API rate':'',conflicts?num(conflicts)+' on dates with conflicting counts':''].filter(Boolean)
-  const estimate=priced?dollarsText(dollars):'—'
+  const reasons=[['Local and reported counts disagree',conflicts],['No matching local record',noRecord],['No published API rate',total-priced]]
+  const estimate=projected!=null?dollarsText(projected):'—'
+  $('#costLabel').textContent=unestimated&&projected!=null?'Partial projection':'Projected API cost'
   $('#localCost').innerHTML=!localUsage&&modelRequest?'…':estimate
-  $('#priceLink').textContent=localUsage&&reported?percent+'% priced':'Models & cost'
+  $('#priceLink').textContent=localUsage&&reported?percent+'% matched':'Models & cost'
   box.innerHTML=title+(modelError?'<p role="alert" class="warn">Refresh failed. '+(localUsage?'Showing the last successful reading.':'Try again.')+'</p>':'')
   if(!localUsage||!days.length){
     if(!days.length||modelRequest)box.insertAdjacentHTML('beforeend',`<p role="status">${days.length?'Matching local sessions to profiles…':'No reported dates to price.'}</p>`)
@@ -358,26 +360,30 @@ function showModels(){
   }
   box.insertAdjacentHTML('beforeend',`
     <div class="modelTotals">
-      ${metric('Coins','Est. API cost',estimate,credited?decimal(credits)+' Standard credits':'No credit estimate')}
-      ${metric('Check','Priced tokens',num(priced),reported?percent+'% of reported tokens':'No reported tokens')}
-      ${metric('Layers','Missing tokens',num(missing),'Excluded from cost')}
+      ${metric('Coins',unestimated?'Partial projection':'Projected API cost',estimate,num(reported-unestimated)+' tokens covered')}
+      ${metric('Check','Matched cost',priced?dollarsText(dollars):'—',num(priced)+' priced tokens')}
+      ${metric('TrendingUp','Estimated gap',missing>unestimated?dollarsText(gapCost):'—',num(missing-unestimated)+' tokens estimated')}
     </div>
-    <div class="milestone coverage"><div class="line"><b>${num(reported)} reported tokens</b><small>${byProfile.length>1?byProfile.filter(r=>r.priced).length+' of '+byProfile.length+' profiles priced':''}</small></div>
+    <div class="milestone coverage"><div class="line"><b>${num(reported)} reported tokens</b><small>${reported?percent+'% matched · ':''}${num(missing)} missing tokens</small></div>
     <progress value="${priced}" max="${reported||1}" aria-label="Share of reported tokens priced"></progress></div>
-    ${byProfile.length>1?`<table class="accountCosts" aria-label="API cost by profile"><thead><tr><th>Profile</th><th>Reported</th><th>Priced</th><th>Missing</th><th>Est. USD</th></tr></thead>
-    <tbody>${byProfile.map(r=>`<tr><td>${who(r.p)}</td><td>${num(r.reported)}</td><td>${r.reported==null?'—':num(r.priced)}</td><td>${r.reported==null?'—':num(r.missing)}</td><td>${r.priced?dollarsText(r.dollars):'—'}</td></tr>`).join('')}</tbody></table>`:''}
-    ${missing?`<p>Missing tokens include ${reasons.join(' · ')}.</p>`:''}
-    ${unmatched.total?`<div class="unmatched">
-      <div class="line"><b>All local requests · ${num(priced+unmatched.priced)} priced tokens</b><b>${priced+unmatched.priced?dollarsText(dollars+unmatched.dollars):'—'}</b></div>
-      <small>This includes the estimate above. We kept ${num(unmatched.total)} local tokens separate because the profile reported fewer tokens or no count for that date.${unmatched.priced?' Their estimated cost is '+dollarsText(unmatched.dollars)+'.':''}</small>
+    ${unestimated?`<p class="warn">${num(unestimated)} tokens are excluded. Their profiles have no priced sample for this period.</p>`:''}
+    ${byProfile.length>1?`<table class="accountCosts" aria-label="API cost by profile"><thead><tr><th>Profile</th><th>Reported</th><th>Priced</th><th>Missing</th><th>Projected USD</th></tr></thead>
+    <tbody>${byProfile.map(r=>`<tr><td>${who(r.p)}</td><td>${num(r.reported)}</td><td>${r.reported==null?'—':num(r.priced)}</td><td>${r.reported==null?'—':num(r.missing)}</td><td>${r.projected==null?'—':dollarsText(r.projected)}</td></tr>`).join('')}</tbody></table>`:''}
+    ${missing?`<div class="gapInfo">
+      <h3>Why tokens are missing</h3>
+      ${reasons.filter(([,n])=>n).map(([reason,n])=>`<div class="line"><span>${reason}</span><b>${num(n)}</b></div>`).join('')}
+      <p>These tokens are already in your reported total. ${missing>unestimated?'We estimate gaps using that profile’s average cost per token on the same day. ':''}${periodTokens?num(periodTokens)+' tokens use the profile’s average for this period because no daily rate was available.':''}</p>
     </div>`:''}
     ${total?`<h3>Matched models</h3>
     <table><thead><tr><th>Model</th><th>Uncached input</th><th>Cached input</th><th>Output</th><th>Est. USD</th></tr></thead><tbody>
     ${items.map((m,i)=>`<tr><td><i style="background:${colors[i%colors.length]}"></i>${names(m.id)}</td>${[m.input,m.cached,m.output].map(n=>`<td title="${num(n)}">${short(n)}</td>`).join('')}<td>${m.api?dollarsText(m.cost):'—'}</td></tr>`).join('')}</tbody></table>
     `:'<p>No local model records matched the reported counts.</p>'}
-    <p>Estimates use OpenAI Standard rates. Your subscription and actual charges may differ. A dash means no estimate.${priced!==credited?' Credits cover '+num(credited)+' tokens.':''}</p>
+    <p>Projections assume similar models and cache use. Actual charges may differ. ${credited?decimal(credits)+' Standard credits for '+num(credited)+' matched tokens.':''}</p>
     <div class="modelFooter"><button data-rescan aria-label="Refresh models and cost" ${busy}>${refresh}</button>
     <details ${expanded?'open':''}><summary>OpenAI rates & calculation</summary>
+    ${unmatched.total?`<p class="unmatched"><b>All local requests · ${num(priced+unmatched.priced)} priced tokens · ${priced+unmatched.priced?dollarsText(dollars+unmatched.dollars):'—'}</b></p>
+    <small>This separate comparison includes local requests on days with conflicting or absent reports. Do not add it to the projection.</small>`:''}
+    <p>The projection adds matched costs and estimated gaps. For conflicting counts, only the reported token count is multiplied by the local rate. A profile’s average is its local API cost divided by its priced tokens on reported dates.</p>
     <p>Standard rates per million tokens, checked Dec 30, 2026. Multiply uncached input, cached input and output by their respective prices, then add the results. Long rates apply above 272,000 input tokens where published.</p>
     ${items.map(m=>`<div class="rateLine"><b>${names(m.id)}</b><small>USD · ${m.api?m.api.map(n=>'$'+n).join(' / '):'Unavailable'}</small><small>Credits · ${m.credit?m.credit.join(' / '):'Unavailable'}</small></div>`).join('')}
     <small>OpenAI API pricing · developers.openai.com/api/docs/pricing</small><small>ChatGPT Plus, Pro and Business · help.openai.com/en/articles/12642688</small>
@@ -390,7 +396,7 @@ function analytics(t,s){
   <div class="metrics">${metric('Layers','Tokens',short(s.reported?s.sum:null),s.reported+' reported days')}
     ${metric('CalendarDays','Daily average',short(s.avg),'Per reported day')}
     ${metric('TrendingUp','30-day forecast',short(s.reported>=3?s.avg*30:null),s.reported>=3?'Daily average × 30':'Needs 3 reported days')}
-    <div class="metric"><span>${icon('Coins')}Est. API cost</span><strong id="localCost">—</strong><small><button class="plain link" id="modelLink"><span id="priceLink">Models & cost</span> ${icon('ArrowUpRight')}</button></small></div></div>
+    <div class="metric"><span>${icon('Coins')}<span id="costLabel">Projected API cost</span></span><strong id="localCost">—</strong><small><button class="plain link" id="modelLink"><span id="priceLink">Models & cost</span> ${icon('ArrowUpRight')}</button></small></div></div>
     <div class="line"><small>${span(t.days)}</small>${options(['Day','Week','Month'],unit,'unit')}</div>${chart(t,true)}${change(current())}
     <div class="line"><small>Forecast includes partial days and skips missing days.</small><button class="plain link" id="rate">${prefs.rate?'Custom estimate · '+price:'Set a custom rate'}</button></div></section>
     <section id="models"></section>

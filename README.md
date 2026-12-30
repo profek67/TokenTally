@@ -55,9 +55,11 @@ TokenTally reads [account/usage/read](https://learn.chatgpt.com/docs/app-server#
 
 ## How model costs work
 
-**Priced tokens + missing tokens = reported tokens** for the selected period. The profile table shows which accounts contribute to the estimate. Missing tokens can include usage on other devices, sessions without verified ownership, incomplete records and models without a known rate. No price is inferred for those tokens.
+**Priced tokens + missing tokens = reported tokens** for the selected period. TokenTally reads both plain and Zstandard-compressed session files on this PC. The same session counts once, even if a plain copy and an archive both exist. Missing tokens are already included in reported usage. They lack matching request details, a published API rate, or a consistent daily count.
 
-When a profile has no reading for a date or local tokens exceed its reported count, that profile’s local requests for the day stay separate. **All local requests** includes the matched estimate plus those extra requests with known rates. Do not add the two figures together.
+**Projected API cost = matched cost + estimated gap.** TokenTally estimates the gap using each profile’s average cost per token for that day. If there are no priced requests that day, it uses that profile’s total local cost divided by its priced tokens on reporting days in the selected period. This assumes similar models, cache use and output proportions. Profiles without a usable sample stay unestimated. No rates are borrowed from another profile.
+
+If local tokens exceed the reported count for a profile and date, TokenTally uses only the daily rate to estimate the reported number of tokens. Local requests on dates without a profile report do not contribute to the projection. **All local requests** under **OpenAI rates & calculation** is a separate comparison. Do not add it to the projection.
 
 TokenTally uses [OpenAI Standard API prices](https://developers.openai.com/api/docs/pricing) and the [ChatGPT Plus, Pro and Business rate card](https://help.openai.com/en/articles/12642688-chatgpt-rate-card-for-plus-pro-and-business) checked December 30, 2026. The rates ship with the app for offline calculations. The app subtracts cached tokens from total input and prices uncached input, cached input and output separately. For supported models, requests above 272,000 input tokens use long-context API rates. Unpriced models are excluded and marked with a dash.
 
@@ -95,7 +97,7 @@ npm test
 ./tests/UpdaterTest.ps1
 ```
 
-The output is `native\TokenTally.exe`. The intermediate HTML needs the native bridge. The first Windows build downloads the pinned Microsoft WebView2 SDK and verifies its checksum.
+The output is `native\TokenTally.exe`. The intermediate HTML needs the native bridge. The first Windows build downloads and verifies pinned Microsoft WebView2 and Zstandard dependencies. The EXE includes the archive decoder and its license.
 
 Run the simulated account tests separately.
 

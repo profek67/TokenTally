@@ -1,5 +1,10 @@
 # Changelog
 
+## 4.4.1
+
+- Recover older Codex sessions from compressed archives on this PC. Skip duplicate copies and damaged archives.
+- Show matched costs, the projected cost of missing tokens and the combined projection. Each profile uses its own daily or period rate. A breakdown explains unmatched counts and flags profiles without usable samples.
+
 ## 4.4.0
 
 - Estimate API cost across linked profiles for the dates shown in Analytics. See priced and missing tokens per profile and the separate estimate for local requests that do not reconcile with reported counts.

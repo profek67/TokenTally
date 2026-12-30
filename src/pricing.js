@@ -47,26 +47,43 @@ export function costReport(rows,profiles,days){
     d.rows.push(row)
   }
   const matched=[],byProfile=[]
-  let reported=0,conflicts=0
+  let reported=0,conflicts=0,gapCost=0,unestimated=0,periodTokens=0
   for(const {p,readings} of accounts.values()){
-    const selected=[]
-    let sum=0
+    let sum=0,priced=0,dollars=0,estimate=0,unsampled=0,sampleCost=0,sampleTokens=0
     for(const d of readings.values()){
       sum+=d.tokens
-      // Do not invent a model mix by scaling down a day that exceeds its profile total.
-      if(d.local>d.tokens){
+      const local=modelReport(d.rows)
+      const conflict=d.local>d.tokens
+      if(conflict){
         conflicts+=d.tokens
         unmatched.push(...d.rows)
+      }else{
+        matched.push(...d.rows)
+        priced+=local.priced
+        dollars+=local.dollars
       }
-      else selected.push(...d.rows)
+      if(!d.tokens)continue
+      // A conflicting day can inform a rate, never an extra token count.
+      const gap=conflict?d.tokens:d.tokens-local.priced
+      if(!local.priced){unsampled+=gap;continue}
+      estimate+=gap*local.dollars/local.priced
+      sampleTokens+=local.priced
+      sampleCost+=local.dollars
     }
-    const {priced,dollars}=modelReport(selected)
-    byProfile.push({p,reported:readings.size?sum:null,priced,missing:sum-priced,dollars})
+    if(sampleTokens){
+      estimate+=unsampled*sampleCost/sampleTokens
+      periodTokens+=unsampled
+      gapCost+=estimate
+    }else{
+      unestimated+=unsampled
+    }
+    byProfile.push({p,reported:readings.size?sum:null,priced,missing:sum-priced,dollars,
+      projected:sampleTokens?dollars+estimate:null})
     reported+=sum
-    matched.push(...selected)
   }
   const report=modelReport(matched)
-  return {...report,byProfile,reported,missing:reported-report.priced,conflicts,unmatched:modelReport(unmatched)}
+  return {...report,byProfile,reported,missing:reported-report.priced,conflicts,unmatched:modelReport(unmatched),
+    gapCost,periodTokens,unestimated,projected:reported>unestimated?report.dollars+gapCost:null}
 }
 
 export function modelReport(rows,start,end){

@@ -79,3 +79,23 @@ test('pricing matches profile, workspace and reported dates without filling gaps
   assert.equal(costReport([],profiles,days).missing,r.reported)
   assert.equal(costReport(rows,profiles,[]).priced,0)
 })
+
+test('projections use daily rates, then the same profile weighted average, without pricing excess tokens',()=>{
+  const days=[1,2,3].map(n=>({date:'2026-12-0'+n}))
+  const profile=id=>({id,tokens:'3000000',days:days.map(d=>({startDate:d.date,tokens:1000000}))})
+  const rows=[
+    {profile:'pc',date:days[0].date,model:'gpt-6.3-astra',input:500000,cached:0,output:0},
+    {profile:'pc',date:days[1].date,model:'gpt-6.2-sol',input:1500000,cached:0,output:0},
+    {profile:'other',date:days[2].date,model:'unknown',input:100000,cached:0,output:0}
+  ]
+  const r=costReport(rows,[profile('pc'),profile('other')],days)
+  assert.equal(r.dollars,4)
+  assert.equal(r.gapCost,4+2+3.5)
+  assert.equal(r.periodTokens,1000000)
+  assert.equal(r.projected,13.5)
+  assert.equal(r.unestimated,3000000)
+  assert.equal(r.byProfile[1].projected,null)
+  assert.equal(costReport(rows,[profile('pc')],days.slice(1,2)).projected,2)
+  assert.equal(costReport(rows,[profile('pc')],days.slice(2)).projected,null)
+  assert.equal(costReport([],[profile('pc')],days).projected,null)
+})
