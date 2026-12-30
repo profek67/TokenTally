@@ -1,5 +1,13 @@
 # Changelog
 
+## 4.5.0
+
+- Compare remaining Codex limits and reset times in Profiles. Open Account limits on Overview to see individual accounts, today's local usage and the latest session model. The Windows tray includes usage and refresh shortcuts.
+- Review daily cost differences by profile and model in Analytics. Compare matching weekdays across weeks and see exactly how many extra tokens appeared in local records.
+- Preserve reported days when switching between linked workspaces, ignore repeated local counters and hide workspace names in the sign-in picker when details are hidden.
+- Create month and year recaps with comparisons, Bloom and Ribbon artwork. Refresh the preview when profile data changes.
+- Follow the pointer with soft lighting inside dashboard panels, tabs and dialogs. Windows reduced motion and high contrast settings disable the effect.
+
 ## 4.4.1
 
 - Recover older Codex sessions from compressed archives on this PC. Skip duplicate copies and damaged archives.

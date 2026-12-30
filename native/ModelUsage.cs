@@ -19,11 +19,20 @@ sealed class ModelUsage
         public bool longContext;
     }
 
+    internal sealed class Session
+    {
+        public string profile, model;
+        public long sessionTokens, lastActive;
+    }
+    internal Session[] Live { get; private set; }
+
     sealed class Rollout
     {
         public long offset, total, compressedSize;
         public DateTime modified;
-        public string model, id;
+        public string model, id, lastModel;
+        public long lastActive;
+        public bool subagent;
         public Tuple<string,string> creator;
         public readonly Dictionary<string,Bucket> buckets = new Dictionary<string,Bucket>();
     }
@@ -33,6 +42,7 @@ sealed class ModelUsage
 
     internal Bucket[] Read(string[] homes,Dictionary<Tuple<string,string>,string> owners)
     {
+        Live=new Session[0];
         if(owners.Count==0) { files.Clear(); return new Bucket[0]; }
         var sessions=new Dictionary<string,Rollout>(StringComparer.OrdinalIgnoreCase);
         foreach(var home in homes) {
@@ -60,10 +70,16 @@ sealed class ModelUsage
                 }
         }
         var results=new Dictionary<string,Bucket>();
+        var latest=new Dictionary<string,Session>();
         foreach(var state in sessions.Values) {
             string profile=owners[state.creator];
             foreach(var b in state.buckets.Values) Add(results,b,profile);
+            Session prior;
+            if(state.lastModel!=null && (!latest.TryGetValue(profile,out prior) || state.lastActive>prior.lastActive))
+                latest[profile]=new Session { profile=profile, model=state.lastModel, lastActive=state.lastActive,
+                    sessionTokens=state.buckets.Values.Sum(b=>b.input+b.output) };
         }
+        Live=latest.Values.OrderByDescending(s=>s.lastActive).ToArray();
         return results.Values.OrderBy(b=>b.date).ThenBy(b=>b.model).ToArray();
     }
 
@@ -181,6 +197,7 @@ sealed class ModelUsage
                 && data.TryGetValue("creator_user_id",out user) && user is string
                 && data.TryGetValue("creator_account_id",out account) && account is string) {
                 state.creator=Tuple.Create((string)user,(string)account);
+                state.subagent=data.TryGetValue("source",out value) && value is Json && ((Json)value).ContainsKey("subagent");
                 Guid id;
                 if(data.TryGetValue("id",out value) && Guid.TryParse(value as string,out id)) state.id=id.ToString("N");
             }
@@ -196,19 +213,25 @@ sealed class ModelUsage
         var info=(Json)value;
         if(!info.TryGetValue("total_token_usage",out value)) return;
         long total=Count(value as Json,"total_tokens");
-        if(total<0 || state.total==total) return;
+        // A replay of an older snapshot must never reset the session's cumulative counter.
+        if(total<=state.total) return;
         long delta=total-state.total;
         state.total=total;
         if(state.model==null || !info.TryGetValue("last_token_usage",out value)) return;
         var usage=value as Json;
         long input=Count(usage,"input_tokens"),cached=Count(usage,"cached_input_tokens"),output=Count(usage,"output_tokens");
         // Replayed snapshots and discontinuities cannot reliably be priced as a new request.
-        if(delta<=0 || delta!=Count(usage,"total_tokens") || input<0 || cached<0 || cached>input || output<0
+        if(delta!=Count(usage,"total_tokens") || input<0 || cached<0 || cached>input || output<0
             || input>100000000 || output>100000000 || input+output!=delta) return;
         DateTimeOffset stamp;
         if(!item.TryGetValue("timestamp",out value) || !DateTimeOffset.TryParse(value as string,CultureInfo.InvariantCulture,DateTimeStyles.AssumeUniversal,out stamp)) return;
         Add(state.buckets,new Bucket {date=stamp.UtcDateTime.ToString("yyyy-MM-dd",CultureInfo.InvariantCulture),
             model=state.model,input=input,cached=cached,output=output,longContext=input>272000});
+        // Background review and delegated sessions contribute to daily totals but are not the user's active session.
+        if(!state.subagent && state.model!="codex-auto-review" && stamp.ToUnixTimeMilliseconds()>=state.lastActive) {
+            state.lastActive=stamp.ToUnixTimeMilliseconds();
+            state.lastModel=state.model;
+        }
     }
 
     static void Add(Dictionary<string,Bucket> map,Bucket row,string profile=null)

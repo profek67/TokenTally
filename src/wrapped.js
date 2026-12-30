@@ -1,4 +1,4 @@
-import {createElement, Copy, Download, ShieldCheck, Check} from 'lucide'
+import {createElement, Copy, Download, ShieldCheck, ChevronLeft, ChevronRight} from 'lucide'
 import {summary} from './stats.js'
 
 const palettes = [
@@ -7,11 +7,35 @@ const palettes = [
   ['Tide','#061f32','#439aff','#89f8fc','#edfaff'],
   ['Paper','#f4f0e6','#4734bf','#dc5036','#20172b']
 ]
-const styles = ['Peaks','Orbit','Ripple','Stack']
-const periods = [['Lifetime',0],['7 days',7],['28 days',28],['All reported',0]]
-let color=0, style=0, period=0
+const styles = ['Peaks','Orbit','Ripple','Stack','Bloom','Ribbon']
+const periods = [['Lifetime',0],['7 days',7],['28 days',28],['Month',0,7],['Year',0,4],['All reported',0]]
+let color=0, style=0, period=0, calendar=''
 const fmt = n => n == null ? '—' : n.toLocaleString('en-US')
 const date = value => new Date(value+'T00:00:00Z').toLocaleDateString('en-US',{month:'short',day:'numeric',year:'numeric',timeZone:'UTC'})
+const calendarLabel=key=>key.length===4?key:new Date(key+'-01T00:00:00Z').toLocaleDateString('en-US',{month:'long',year:'numeric',timeZone:'UTC'})
+
+function comparison(days,selected,counted,length,key){
+  if(!length&&!key)return ''
+  const prior=new Map()
+  let label='prior '+length+' days'
+  if(key){
+    const [year,month]=key.split('-').map(Number)
+    const previous=month?new Date(Date.UTC(year,month-2,1)).toISOString().slice(0,7):String(year-1)
+    label=calendarLabel(previous)
+    for(const d of days)if(d.date.startsWith(previous))prior.set(d.date.slice(key.length),d)
+  }
+  let current=0,before=0,pairs=0
+  selected.forEach((d,i)=>{
+    const other=key?prior.get(d.date.slice(key.length)):days[days.length-length*2+i]
+    if(d.tokens==null||other?.tokens==null||d.profiles!==counted||other.profiles!==counted)return
+    current+=d.tokens
+    before+=other.tokens
+    pairs++
+  })
+  if(!pairs)return ''
+  const change=before?((current-before)*100/before).toLocaleString('en-US',{maximumFractionDigits:1,signDisplay:'exceptZero'})+'%':current?'+'+fmt(current)+' tokens':'No change'
+  return change+' vs '+label+' · '+pairs+' matched day'+(pairs===1?'':'s')
+}
 
 // Fold long histories into at most 56 peaks so the print and thumbnail stay legible.
 function peaks(ctx,days,max,[,bg,a,b]){
@@ -70,11 +94,20 @@ function artwork(ctx, style, palette, data) {
       ctx.moveTo(-620, -140+t*280)
       ctx.bezierCurveTo(-190,450-t*570,31,-570+t*625,284,-28+t*130)
       ctx.bezierCurveTo(476,330-t*308,549,-300,677,-90+t*330)
-    }else{
+    }else if(style===3){
       ctx.translate(0,268*t-134)
       ctx.scale(1,.41)
       ctx.rotate((t-.5)*1.54)
       ctx.roundRect(-325,-325,650,650,98)
+    }else if(style===4){
+      ctx.scale(1,.48)
+      ctx.rotate(t*Math.PI*2)
+      ctx.ellipse(190,0,297,86+62*Math.sin(t*Math.PI*10),.35,0,Math.PI*2)
+    }else{
+      const y=250*(t-.5)
+      ctx.moveTo(-560,y-44)
+      ctx.bezierCurveTo(-220,360-y,-380,-450+y,0,-y)
+      ctx.bezierCurveTo(380,450-y,220,-360+y,560,44+y)
     }
     ctx.stroke()
     ctx.restore()
@@ -113,8 +146,9 @@ function paint(canvas,data,palette,style) {
   ctx.fill(new Path2D('M3 11q-2-1 0-2l15-8a5 5 0 0 1 4 0l15 8q2 1 0 2l-15 8a5 5 0 0 1-4 0Z'))
   ctx.restore()
   type('TokenTally',143,94,45,760)
-  type(period?'Wrapped · '+periods[period][0]:'Wrapped',1008,94,40,560,470,'right',muted)
+  type(data.title,1008,94,40,560,470,'right',muted)
   type(heading,72,222,46,530)
+  if(data.change)type(data.change,1008,220,32,600,555,'right',palette===3?a:b)
   type(fmt(total),64,376,155,740,950)
   type(scope,72,450,38,490,936,'left',muted)
   ctx.save()
@@ -141,7 +175,10 @@ export function wrapped({total,counted,days=[],save}) {
   view.innerHTML=`<canvas width="1080" height="1350" role="img"></canvas>
     <div class="wr-tools">
       <h2>Customize your card</h2>
-      <fieldset><legend>Recap period</legend><div class="wr-period segments"></div></fieldset>
+      <fieldset><legend>Recap period</legend><div class="wr-period segments"></div>
+        <div class="wr-calendar" hidden><button aria-label="Previous period"></button><b aria-live="polite"></b><button aria-label="Next period"></button></div>
+        <small class="wr-compare" hidden></small>
+      </fieldset>
       <fieldset><legend>Color palette</legend><div class="wr-colors"></div></fieldset>
       <fieldset><legend>Artwork</legend><div class="wr-art"></div></fieldset>
       <p class="wr-note">Your card and summary hide names, emails and workspaces.</p>
@@ -175,20 +212,42 @@ export function wrapped({total,counted,days=[],save}) {
       status.textContent='Press Ctrl+C to copy the selected summary.'
     }
   }
+  const chooser=find('.wr-calendar'), info=find('.wr-compare')
+  const [back,next]=chooser.querySelectorAll('button')
+  back.append(icon(ChevronLeft))
+  next.append(icon(ChevronRight))
   if(!days.length||days.length<periods[period][1])period=0
   const render=()=>{
-    const selected=days.slice(-periods[period][1])
+    const [label,length,size]=periods[period]
+    const keys=size?[...new Set(days.filter(d=>d.tokens!=null).map(d=>d.date.slice(0,size)))]:[]
+    if(!keys.includes(calendar))calendar=keys.at(-1)||''
+    chooser.hidden=!calendar
+    if(calendar){
+      const index=keys.indexOf(calendar)
+      chooser.querySelector('b').textContent=calendarLabel(calendar)
+      back.disabled=index===0
+      next.disabled=index===keys.length-1
+      back.onclick=()=>{calendar=keys[index-1];render()}
+      next.onclick=()=>{calendar=keys[index+1];render()}
+    }
+    const selected=calendar?days.filter(d=>d.date.startsWith(calendar)):days.slice(-length)
     const {sum,reported,peak,active,streak}=summary(selected)
+    const change=comparison(days,selected,counted,length,calendar)
+    info.hidden=!calendar&&!length
+    info.textContent=change||'No matching days with complete records in the previous period.'
     const range=reported?date(selected[0].date)+(selected.length>1?' – '+date(selected.at(-1).date):''):''
-    const partial=selected.some(d=>d.profiles<counted)
+    const [year,month]=calendar.split('-').map(Number)
+    const expected=calendar?(month?new Date(Date.UTC(year,month,0)).getUTCDate():(Date.UTC(year+1,0,1)-Date.UTC(year,0,1))/86400000):selected.length
+    const partial=reported<expected||selected.some(d=>d.profiles<counted)
     const scope=counted?'Work and Codex across '+fmt(counted)+' profile'+(counted===1?'':'s'):'No profiles counted'
     const heading=period?'Reported tokens':'Lifetime tokens'
     const value=counted?(period?sum:total):null
     const coverage=reported?fmt(reported)+' reported day'+(reported===1?'':'s')+(partial?' · Partial':''):''
-    const data={days:selected,total:value,peak,active:reported?active:null,streak:reported?streak:null,range,scope,heading,coverage}
+    const title=period?'Wrapped · '+(calendar?calendarLabel(calendar):label):'Wrapped'
+    const data={days:selected,total:value,peak,active:reported?active:null,streak:reported?streak:null,range,scope,heading,coverage,title,change}
     const art=!peak?.tokens&&style===0?1:style
-    const text=['TokenTally Wrapped',counted?fmt(value)+' '+heading.toLowerCase()+' · '+scope+'.':scope+'.',
-      range,coverage,peak?'Peak · '+date(peak.date)+' · '+fmt(peak.tokens)+' tokens':'',
+    const text=['TokenTally '+title,counted?fmt(value)+' '+heading.toLowerCase()+' · '+scope+'.':scope+'.',
+      range,coverage,change,peak?'Peak · '+date(peak.date)+' · '+fmt(peak.tokens)+' tokens':'',
       reported?'Active days · '+fmt(active):'',reported?'Best streak · '+fmt(streak)+' day'+(streak===1?'':'s'):''
     ].filter(Boolean).join('\n')
     canvas.setAttribute('aria-label',text)
@@ -225,7 +284,6 @@ export function wrapped({total,counted,days=[],save}) {
     const dot=document.createElement('span')
     dot.style.background=`linear-gradient(128deg,${a} 18%,${b} 80%)`
     option.prepend(dot)
-    option.append(icon(Check))
     option.onclick=()=>{color=i;render()}
     find('.wr-colors').append(option)
   })

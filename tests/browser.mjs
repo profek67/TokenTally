@@ -5,6 +5,7 @@ const browser=await chromium.launch({channel:'chrome'})
 try {
   const page=await browser.newPage({viewport:{width:1184,height:780}})
   const errors=[]
+  await page.clock.setFixedTime(new Date('2026-12-30T12:00:00Z'))
   page.on('pageerror',e=>(console.error(e.message),errors.push(e.message)))
   await page.route('https://tokentally.invalid/',r=>r.fulfill({path:'build/TokenTally.html',contentType:'text/html'}))
   await page.addInitScript(()=>{
@@ -18,12 +19,17 @@ try {
     rows[1].days[20].tokens=11300000
     rows[2].days=rows[2].days.slice(-1)
     rows[0].email='sam@example.com'
+    const seconds=Math.floor(Date.now()/1000)
+    rows[0].limits=[{usedPercent:32,windowDurationMins:300,resetsAt:seconds+8640},{usedPercent:41,windowDurationMins:10080,resetsAt:seconds+209000}]
+    rows[1].limits=[{usedPercent:91,windowDurationMins:300,resetsAt:seconds+1980},{usedPercent:12,windowDurationMins:10080,resetsAt:seconds+95200}]
+    rows[2].limits=[{usedPercent:98,windowDurationMins:300,resetsAt:seconds-30}]
     let listener
     window.chrome.webview={
-      addEventListener(t,fn){listener=fn},
+      addEventListener(t,fn){listener=fn;window.trayAction=trayAction=>listener({data:{trayAction}})},
       postMessage({action,request,id}){
         if(action==='models'&&window.scanError)return setTimeout(()=>listener({data:{request,error:'Unavailable'}}),50)
-        if(action==='models')return setTimeout(()=>listener({data:{request,result:[
+        if(action==='models')return setTimeout(()=>listener({data:{request,live:[{profile:'pc',sessionTokens:1284530,lastActive:Date.now(),model:'gpt-6.3-astra'}],result:[
+          {profile:'pc',date:new Date().toISOString().slice(0,10),model:'gpt-6.3-astra',input:2700000,cached:2500000,output:51694},
           {profile:'pc',date:'2026-11-28',model:'gpt-6.3-astra',input:12000000,cached:10000000,output:500000},
           {profile:'alex',date:'2026-11-21',model:'gpt-6.2-sol',input:10000000,cached:3000000,output:800000},
           {profile:'pc',date:'2026-11-15',model:'gpt-6-luna',input:600000,cached:300000,output:100000},
@@ -33,6 +39,7 @@ try {
         if(action==='theme'){window.frameTheme=arguments[0].theme;return}
         if(action==='tray'){
           window.trayTotal=arguments[0].total
+          window.trayUsage=arguments[0]
           if(arguments[0].alert)window.lastAlert=arguments[0].alert
           return
         }
@@ -62,6 +69,29 @@ try {
   await ready()
   assert.equal(await page.innerText('#total'),'1,699,621,012')
   await page.evaluate(()=>document.fonts.ready)
+  await page.waitForFunction(()=>window.trayUsage.session==='1,284,530')
+  assert.match(await page.innerText('#live'),/2,751,694/)
+  assert.match(await page.innerText('#live'),/9% left/)
+  assert.doesNotMatch(JSON.stringify(await page.evaluate(()=>window.trayUsage)),/@example/)
+  await page.click('#viewLive')
+  assert.equal(await page.locator('.limitRow').count(),3)
+  assert.match(await page.innerText('#limitRows'),/Refresh to check reset/)
+  assert.equal(await page.locator('.quota progress').count(),4)
+  await page.click('#refreshLimits')
+  await page.waitForSelector('dialog[open] #refreshLimits:enabled')
+  await page.click('#close')
+  await page.mouse.move(240,260)
+  await page.waitForSelector('.overview.lit')
+  const x=()=>page.locator('.overview').evaluate(el=>el.style.getPropertyValue('--mx'))
+  const oldX=await x()
+  await page.mouse.move(490,260)
+  await page.waitForFunction(a=>document.querySelector('.overview').style.getPropertyValue('--mx')!==a,oldX)
+  await page.emulateMedia({reducedMotion:'reduce'})
+  await page.waitForSelector('.overview.lit',{state:'detached'})
+  await page.emulateMedia({reducedMotion:'no-preference'})
+  await page.evaluate(()=>window.trayAction('analytics'))
+  await page.waitForSelector('.weeks')
+  await page.click('nav [data-page="Overview"]')
   for(const width of [1184,762]){
     await page.setViewportSize({width,height:525})
     for(const name of ['Records','Analytics','Profiles','Settings','Wrapped','Overview']){
@@ -104,6 +134,15 @@ try {
   await page.click('dialog [data-filter="-1"]')
   await page.click('nav [data-page="Analytics"]')
   await page.waitForSelector('#models tbody tr')
+  await page.click('#inspect')
+  await page.click('[data-inspect-mode="Conflicts"]')
+  assert.equal(await page.locator('summary.inspectGrid').count(),1)
+  assert.match(await page.innerText('summary.inspectGrid'),/\+3,200/)
+  await page.click('summary.inspectGrid')
+  assert.match(await page.innerText('dialog'),/50,000 uncached/)
+  await page.click('[data-inspect-mode="Gaps"]')
+  assert.ok(await page.locator('summary.inspectGrid').count()>1)
+  await page.click('#close')
   await page.setViewportSize({width:762,height:525})
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth))
   await page.setViewportSize({width:1184,height:780})
@@ -183,6 +222,9 @@ try {
   await page.screenshot({path:'build/profiles.png',fullPage:true})
   await page.click('[data-order=issues]')
   assert.equal(await page.getAttribute('[data-order=issues]','aria-pressed'),'true')
+  await page.click('[data-order=limit]')
+  assert.match(await page.locator('tbody bdi').first().innerText(),/alex/)
+  assert.match(await page.locator('tbody .rowLimits').first().innerText(),/9%/)
   await page.click('[data-order=usage]')
   assert.match(await page.locator('tbody bdi').first().innerText(),/sam/)
   await page.focus('[data-order=name]')
@@ -253,6 +295,12 @@ try {
   assert.equal(await page.evaluate(()=>window.desktop),'jane')
   await page.click('#add')
   await page.waitForSelector('dialog[open]')
+  await page.waitForSelector('[data-workspace]')
+  assert.doesNotMatch(await page.innerHTML('dialog'),/Design &amp; Research|Studio/)
+  await page.click('#workspaceNames')
+  assert.match(await page.innerText('dialog'),/Design & Research/)
+  await page.click('#workspaceNames')
+  assert.doesNotMatch(await page.innerText('dialog'),/Studio/)
   await page.click('[data-workspace="1"]')
   await ready()
   assert.equal(await page.innerText('#total'),'1,699,621,135')
@@ -305,7 +353,13 @@ try {
   await ready()
   assert.match(await page.evaluate(()=>window.lastAlert),/daily alert/)
   await page.evaluate(()=>window.empty=true)
-  await page.click('#refresh')
+  await page.click('nav [data-page="Wrapped"]')
+  await page.waitForSelector('.wr-save:enabled')
+  await page.evaluate(()=>window.sync())
+  await page.waitForFunction(()=>window.trayTotal==='Unavailable')
+  await page.waitForSelector('.wr-save:disabled')
+  assert.doesNotMatch(await page.locator('.wrapped>canvas').getAttribute('aria-label'),/1,699,621,012/)
+  await page.click('nav [data-page="Overview"]')
   await ready()
   assert.equal(await page.innerText('#total'),'—')
   assert.ok(await page.isEnabled('#add'))

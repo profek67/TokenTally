@@ -7,11 +7,12 @@ using System.Threading.Tasks;
 using System.Web.Script.Serialization;
 
 class UserError : Exception { public UserError(string message) : base(message) {} }
-class Daily { public string startDate; public long tokens; }
+class Daily { public string startDate; public long tokens,observed; }
 class ProfileSnapshot
 {
     public string userId, email, workspaceId, workspace = "Personal", plan = "plus";
     public long? lifetimeTokens;
+    public RateWindow[] limits;
     public Daily[] dailyUsageBuckets = { new Daily { startDate = "2026-10-10", tokens = 4 } };
 }
 
@@ -86,6 +87,7 @@ class ProfilesTest
         public string label { get; set; }
         public string kind { get; set; }
         public Daily[] days { get; set; }
+        public RateWindow[] limits { get; set; }
         public string tokens { get; set; }
         public string error { get; set; }
         public long updated { get; set; }
@@ -165,22 +167,28 @@ class ProfilesTest
             catch (UserError ex) { Check(ex.Message.Contains("already included"),"duplicate error"); }
             Check(CodexClient.ManagedLogouts==1 && Run("list").Length==3,"duplicate rollback");
             CodexClient.Data[alice]=User("alice",42,workspaceId:"first");
+            CodexClient.Data[alice].limits=new[]{new RateWindow{usedPercent=32,windowDurationMins=300,resetsAt=2100000000}};
             var refreshed=Run("refresh");
             Check(Sum(refreshed)==pc+72,"replacement without accumulation");
+            Check(refreshed.Single(r=>r.id==alice).limits.Single().usedPercent==32,"quota window exposed for fresh reading");
             long updated=refreshed.Single(r=>r.id==alice).updated;
             CodexClient.Data[alice]=null;
             Run("refresh");
             var stale=Run("list").Single(r=>r.id==alice);
             Check(stale.error=="Offline" && stale.tokens=="42" && stale.updated==updated,"stale cache after restart");
+            Check(stale.limits==null,"failed refresh hides old quota");
             CodexClient.Data["pc"]=User("alice",50,workspaceId:"first");
+            CodexClient.Data["pc"].dailyUsageBuckets=new[]{new Daily{startDate="2026-10-11",tokens=6}};
             var switched=Run("refresh");
             Check(switched.Single(r=>r.id==alice).duplicate && Sum(switched)==80,"fresh PC wins over cached duplicate");
+            Check(switched.Single(r=>r.id=="pc").days.Sum(d=>d.tokens)==10,"linked workspace keeps earlier daily usage");
             Dictionary<Tuple<string,string>,string> owners;
             var homesForScan=new Profiles(root).UsageHomes(out owners);
             Check(homesForScan.Length==3 && homesForScan.Last()==localHome && homesForScan.Contains(Path.Combine(root,"Profiles",alice)),
                 "scan all registered homes including duplicates");
             Check(owners.Count==1 && owners[Tuple.Create("alice","first")]=="pc","only counted workspace with verified identity");
             Check(Sum(Run("remove","pc"))==72 && CodexClient.LocalLogouts==0,"remove PC without signing out");
+            Check(Run("list").Single(r=>r.id==alice).days.Sum(d=>d.tokens)==10,"PC dates survive returning to linked workspace");
             homesForScan=new Profiles(root).UsageHomes(out owners);
             Check(homesForScan.Length==2 && !homesForScan.Contains(localHome) && owners[Tuple.Create("alice","first")]==alice,
                 "exclude disconnected PC and reassign to saved duplicate");
@@ -265,6 +273,21 @@ class ProfilesTest
             Check(back.key==prior.key && back.days.Length==2 && back.tokens=="119","restore prior history after switch and restart");
             Check(Sum(Run("list"))==1825,"inactive PC history excluded");
             Console.WriteLine("PASS isolated daily history, opaque CLI choices, switch guards and restored PC history");
+            var work=User("lee",220,"Renamed","team","a");
+            work.dailyUsageBuckets=new[]{new Daily{startDate="2026-10-10",tokens=8},new Daily{startDate="2026-10-11",tokens=14}};
+            CodexClient.Data["pc"]=work;
+            CodexClient.Data[alpha]=User("lee",220,"Renamed","team","a");
+            CodexClient.Data[alpha].dailyUsageBuckets=new Daily[0];
+            var merged=Run("refresh",null,store).Single(r=>r.id=="pc");
+            Check(merged.days.Sum(d=>d.tokens)==22 && merged.days.Length==2,"newest daily correction wins over a newer fetch with no dates");
+            CodexClient.Data["pc"]=User("lee",999,null,"team");
+            var unknown=Run("refresh",null,store).Single(r=>r.id=="pc");
+            Check(unknown.error!=null && unknown.tokens=="220" && unknown.days.Length==2,"ambiguous organization cannot replace known history");
+            CodexClient.Data["pc"]=User("desktop",119);
+            var linked=Run("refresh",null,store);
+            Check(linked.Single(r=>r.id==alpha).days.Sum(d=>d.tokens)==22,"switch away retains dates");
+            Check(linked.Single(r=>r.tokens=="400").days.Length==1,"identical name with different ID stays isolated");
+            Console.WriteLine("PASS merged duplicate history, ambiguous workspace guards and quota visibility");
         } finally {
             File.Delete(marker);
             File.Delete(Path.Combine(root,"usage.bin"));

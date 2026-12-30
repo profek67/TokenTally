@@ -1,5 +1,5 @@
 import {createElement, UserRound,BriefcaseBusiness,LayoutDashboard,ChartNoAxesCombined,UsersRound,Trophy,Sparkles,Settings2,Eye,EyeOff,Plus,RefreshCw,Copy,Info,Ellipsis,ChevronDown,Check,X,Monitor,ArrowLeftRight,Download,Printer,Flame,CalendarDays,Mountain,Coins,Target,Trash2,TrendingUp,ArrowUpRight,Palette,Sun,Moon,Clock3,TriangleAlert,Layers,Medal} from 'lucide'
-import {totals,summary,groupDays,csv,trend} from './stats.js'
+import {totals,summary,groupDays,csv,trend,activity,weekComparison,quotas} from './stats.js'
 import {costReport} from './pricing.js'
 import {wrapped} from './wrapped.js'
 
@@ -78,28 +78,40 @@ function send(action,id){
     modal(action==='add'?'Add profile':'Switch Codex',`<div class="busy" role="status">${icon('RefreshCw')}<p>${message[action]}</p></div>${cancel()}`)
   }
   host.postMessage(pending)
+  if(action==='refresh'&&dialog.open&&$('#refreshLimits'))$('#refreshLimits').disabled=true
   if(!['savePng','saveCsv','print','launchCli','launchDesktop'].includes(action)&&page!=='Wrapped')render()
 }
 host?.addEventListener('message',({data})=>{
+  if(data.trayAction){
+    if(data.trayAction==='scan')return pollLocal()
+    if(dialog.open||pending)return
+    if(data.trayAction==='analytics')go('Analytics')
+    if(data.trayAction==='refresh')send('refresh')
+    return
+  }
   if(modelRequest&&data.request===modelRequest){
     modelRequest=0
     if(scanScope!==profileScope(rows)){
-      if(page==='Analytics')scanModels()
+      if(rows.length)scanModels()
       return
     }
     modelError=!!data.error||!Array.isArray(data.result)
     if(!modelError){
       localUsage=data.result
+      live=Array.isArray(data.live)?data.live:[]
       scannedAt=Date.now()
     }
-    showModels()
+    refreshActivity()
+    if(page==='Analytics'&&(manualScan||!$('#models')?.contains(document.activeElement)))showModels()
+    tray()
     if(page==='Analytics'&&manualScan)notice(modelError?'Refresh failed':'Models and cost refreshed')
     return
   }
   if(!pending||pending.request!==data.request)return
   const {action,dismissed,cancelRequested}=pending
   if(action==='add'&&data.workspaces){
-    modal('Choose a workspace',`<p>This profile is already connected. Choose another workspace for the same login.</p><div class="choices">${data.workspaces.map((w,i)=>`<button data-workspace="${i}">${esc(w)}</button>`).join('')}</div>${cancel()}`)
+    pending.workspaces=data.workspaces
+    workspacePicker(!hidden)
     return
   }
   pending=null
@@ -126,6 +138,7 @@ host?.addEventListener('message',({data})=>{
   }else{
     if(profileScope(rows)!==profileScope(data.result)){
       localUsage=null
+      live=[]
       scannedAt=0
       modelError=false
     }
@@ -135,10 +148,17 @@ host?.addEventListener('message',({data})=>{
     if(action==='activate'){filter='';notice('Codex selection updated. Restart open Codex sessions.')}
     if(action==='add'||action==='local'){filter='';notice('Profile connected')}
     if(action==='remove')notice('Profile removed')
+    if(rows.length&&!modelRequest)scanModels()
     tray()
   }
-  if(page!=='Wrapped'||action!=='refresh'||!$('.wrapped'))render()
+  render()
+  if(action==='refresh'&&dialog.open&&$('#refreshLimits'))refreshActivity()
 })
+function workspacePicker(reveal){
+  modal('Choose a workspace',`<p>This profile is already connected. Choose another workspace for the same login.</p>
+    <div class="choices">${pending.workspaces.map((w,i)=>`<button data-workspace="${i}">${reveal?esc(w):'Workspace '+(i+1)}</button>`).join('')}</div>
+    <div class="actions">${hidden?`<button id="workspaceNames" aria-pressed="${reveal}">${icon(reveal?'EyeOff':'Eye')}${reveal?'Hide':'Show'} names</button>`:''}${cancel()}</div>`)
+}
 function tray(){
   const t=totals(rows,31),last=t.days.at(-1)
   const today=new Date().toISOString().slice(0,10)
@@ -151,7 +171,11 @@ function tray(){
     }
   }
   if(alerts.length){localStorage.settings4=JSON.stringify(prefs);notice(alerts.join(' '))}
-  host?.postMessage({action:'tray',total:t.counted?num(t.total):'Unavailable',alert:alerts.join(' ')})
+  const {today:local,latest,limit}=activity(rows,localUsage,live)
+  host?.postMessage({action:'tray',total:t.counted?num(t.total):'Unavailable',alert:alerts.join(' '),
+    today:local==null?'—':num(local)+(modelError?' (saved)':''),
+    session:latest?num(latest.sessionTokens)+(modelError?' (saved)':''):'—',
+    limits:limit?remaining(limit)+' left · '+duration(limit.resetsAt)+' to reset':'Unavailable'})
 }
 let showNames=false
 function workspaceName(i){
@@ -254,13 +278,14 @@ function spark(p){
   return `<div class="spark" style="--ink:${color(p)}" aria-label="Recent daily activity">${history.map(d=>`<b style="height:${d.tokens?Math.max(10,Math.round(100*d.tokens/peak)):5}%"></b>`).join('')}</div>`
 }
 function table(list,total){
-  return `<table><thead><tr><th>Account</th><th>Last sync</th><th class="recent">Last 28 days</th><th class="share">Share</th><th>Lifetime tokens</th><th aria-label="Options"></th></tr></thead>
+  const limits=page==='Profiles'
+  return `<table><thead><tr><th>Account</th><th>Last sync</th>${limits?'<th>Remaining · reset</th>':'<th class="recent">Last 28 days</th>'}<th class="share">Share</th><th>Lifetime tokens</th><th aria-label="Options"></th></tr></thead>
     <tbody>${list.map(p=>{
     const i=rows.indexOf(p),count=p.tokens!=null&&!p.duplicate,percent=count&&total?Number((BigInt(p.tokens)*1000n+total/2n)/total)/10:0
     const state=p.duplicate?'Already counted':p.error?count?'Saved count':'Unavailable':count?'Synced':'Checking'
     return `<tr><td><button data-filter="${i}" class="plain" ${p.duplicate?'disabled':''}>${who(p)}</button>${p.id!=='pc'?`<button data-open="${i}" class="plain link launch" ${pending?'disabled':''}>Open Codex ${icon('ArrowUpRight')}</button>`:''}</td>
       <td><span class="state ${p.error||p.duplicate?'warn':''}">${state}</span>${p.updated?`<small>${new Date(p.updated).toLocaleString('en-US',{month:'short',day:'numeric',hour:'numeric',minute:'2-digit'})}</small>`:''}</td>
-      <td class="recent">${spark(p)}</td><td class="share">${!count||!total?'—':`<div><span><b style="width:${percent}%;background:${color(p)}"></b></span>${percent}%</div>`}</td>
+      ${limits?`<td class="rowLimits" data-limits="${i}">${quotaSummary(p)}</td>`:`<td class="recent">${spark(p)}</td>`}<td class="share">${!count||!total?'—':`<div><span><b style="width:${percent}%;background:${color(p)}"></b></span>${percent}%</div>`}</td>
       <td class="amount">${count?num(BigInt(p.tokens)):'—'}</td><td><button class="icon" data-manage="${i}" aria-label="Manage ${esc(label(p))}" ${pending?'disabled':''}>${icon('Ellipsis')}</button></td></tr>
       ${p.error?`<tr class="issue"><td colspan="6">${esc(p.error)}</td></tr>`:''}`
     }).join('')}</tbody></table>`
@@ -317,11 +342,12 @@ function overview(t,s,list){
   </div>
   ${t.counted?`<div class="graph"><div class="line"><h2>Daily activity</h2>${ranges()}</div>${chart(t,false)}${change(list)}</div>`:`<div class="art">${$('#stack').innerHTML}</div>`}
   </section>
+  ${t.counted?'<section id="live" aria-label="Live usage on this PC"></section>':''}
   <section class="accounts"><div class="line sub"><h2>${filter?'Selected profile':'Profiles'}</h2><button class="plain link" data-page="Profiles">Manage profiles ${icon('ArrowUpRight')}</button></div>
   ${list.length?table(list,t.total):'<p>Choose Add profile to connect your first account.</p>'}</section>`
 }
 const profileScope=list=>JSON.stringify(list.map(p=>[p.id,key(p),p.duplicate,p.tokens!=null]))
-let localUsage=null,scanScope='',modelRequest=0,modelError=false,scannedAt=0,manualScan=false
+let localUsage=null,live=[],scanScope='',modelRequest=0,modelError=false,scannedAt=0,manualScan=false
 function scanModels(manual=false){
   if(!host||modelRequest)return
   scanScope=profileScope(rows)
@@ -329,14 +355,104 @@ function scanModels(manual=false){
   modelError=false
   manualScan=manual
   host.postMessage({action:'models',request:modelRequest})
-  showModels()
+  if(manual)showModels()
 }
 const names=id=>esc(id.replace(/^gpt-/,'GPT-').replace(/-(astra|sol|luna|terra|codex)\b/,(_,m)=>' '+m[0].toUpperCase()+m.slice(1)))
+function pollLocal(){
+  if(rows.length&&Date.now()-scannedAt>=20000&&!pending)scanModels()
+  refreshActivity()
+}
+const remaining=w=>Math.max(0,100-w.usedPercent)+'%'
+function quotaSummary(p){
+  if(p.duplicate)return 'Already counted'
+  if(!quotas(p).length)return '<small>Unavailable</small>'
+  return p.limits.map(w=>`<div title="${new Date(w.resetsAt*1000).toLocaleString()}">${windowName(w.windowDurationMins)} · ${w.resetsAt*1000<=Date.now()?'Refresh due':`<b class="${w.usedPercent>=90?'warn':''}">${remaining(w)}</b> · ${duration(w.resetsAt)}`}</div>`).join('')
+}
+const windowName=m=>m%1440===0?m/1440+'d':m%60===0?m/60+'h':m+'m'
+function duration(epoch){
+  const minutes=Math.max(1,Math.ceil((epoch*1000-Date.now())/60000))
+  return minutes>=1440?Math.floor(minutes/1440)+'d '+Math.floor(minutes%1440/60)+'h':minutes>=60?Math.floor(minutes/60)+'h '+minutes%60+'m':minutes+'m'
+}
+const time=n=>new Date(n).toLocaleTimeString('en-US',{hour:'numeric',minute:'2-digit'})
+function refreshActivity(){
+  for(const cell of $$('[data-limits]'))cell.innerHTML=quotaSummary(rows[+cell.dataset.limits])
+  const box=$('#live')
+  if(box){
+    const {today,latest,limit}=activity(current(),localUsage,live)
+    const status=modelError?'Scan failed':scannedAt?'Updated '+time(scannedAt):'Scanning…'
+    if(!box.childElementCount)box.innerHTML=`<div><h2>On this PC</h2><small></small></div><div><small>Today · UTC</small><strong></strong></div><div><small>Latest session</small><strong></strong><small class="sessionModel"></small></div>
+      <button class="plain" id="viewLive"><span><small>Account limits</small><b></b></span>${icon('ArrowUpRight')}</button>`
+    box.querySelector('small').textContent=status
+    box.classList.toggle('ready',!!scannedAt&&!modelError)
+    const values=box.querySelectorAll('strong')
+    values[0].textContent=num(today)
+    values[1].textContent=num(latest?.sessionTokens)
+    box.querySelector('.sessionModel').innerHTML=latest?names(latest.model)+' · '+dateText(latest.lastActive):''
+    box.querySelector('b').textContent=limit?remaining(limit)+' left · '+duration(limit.resetsAt):'View profiles'
+    box.querySelector('#viewLive').title=limit?label(rows.find(p=>p.limits?.includes(limit)))+' · '+windowName(limit.windowDurationMins)+' window · Resets in '+duration(limit.resetsAt):'View account limits and recent sessions'
+  }
+  if(dialog.open&&$('#limitRows')){
+    $('#limitRows').innerHTML=limitRows()
+    $('#refreshLimits').disabled=!!pending
+    $('#limitStatus').textContent=pending?'Refreshing…':fault
+  }
+  draw()
+}
+function dateText(ms){
+  const stamp=new Date(ms).toISOString().slice(0,10)
+  return stamp===new Date().toISOString().slice(0,10)?time(ms):date(stamp)
+}
+function limitRows(){
+  const list=page==='Profiles'?rows:current()
+  return list.filter(p=>!p.duplicate).map(p=>{
+    const {latest,today}=activity([p],localUsage,live)
+    const limits=quotas(p).map(w=>{
+      const expired=w.resetsAt*1000<=Date.now()
+      return `<div class="quota ${w.usedPercent>=90&&!expired?'warn':''}"><span>${windowName(w.windowDurationMins)} window</span>${expired?'<small>Refresh to check reset</small>':`<progress max="100" value="${Math.max(0,100-w.usedPercent)}" aria-label="${windowName(w.windowDurationMins)} remaining quota"></progress><b>${remaining(w)} left</b><small title="${new Date(w.resetsAt*1000).toLocaleString()}">Resets in ${duration(w.resetsAt)}</small>`}</div>`
+    }).join('')||'<small>Codex didn’t return a current limit.</small>'
+    return `<div class="limitRow">${who(p)}${limits}
+      <small>${num(p.tokens!=null?today:null)} tokens today · ${latest?`${num(latest.sessionTokens)} in the latest session<br>${names(latest.model)} · ${new Date(latest.lastActive).toLocaleString()}`:'No local session recorded'}</small></div>`
+  }).join('')
+}
+function liveDialog(){
+  modal('Account limits & live usage',`<p>Codex reports each quota separately. Token counts come from sessions on this PC and update every 30 seconds. Today starts at midnight UTC.</p>
+    <div id="limitRows">${limitRows()}</div>
+    <div class="actions"><small id="limitStatus" role="status"></small><button id="refreshLimits" ${pending?'disabled':''}>${icon('RefreshCw')}Refresh accounts</button></div>`)
+  refreshActivity()
+}
+const dollarsText=n=>n>0&&n<.01?'&lt;$0.01':n.toLocaleString('en-US',{style:'currency',currency:'USD'})
+function inspectCosts(mode='All'){
+  const list=current(),{days}=totals(list,range)
+  const {daily,recorded}=costReport(localUsage||[],list,days)
+  const selection=daily.filter(d=>mode==='All'||(mode==='Conflicts'?d.delta>0:d.delta==null||d.delta<0||d.local.total>d.local.priced))
+  const modelRows=items=>items.map(m=>`<div class="inspectModel"><b>${names(m.id)}</b><span>${num(m.total)} tokens</span><b>${m.api?dollarsText(m.cost):'No rate'}</b><small>${num(m.input)} uncached · ${num(m.cached)} cached · ${num(m.output)} output</small></div>`).join('')
+  modal('Cost inspector',`<div class="inspector">
+    <div class="line"><strong>${filter?esc(label(list[0])):'All profiles'}</strong><small>${span(days)}</small></div>
+    <p>Compare each profile’s reported total with sessions on this PC. A positive difference means more local tokens. Expand a row to see models and API prices.</p>
+    ${recorded.total?`<details class="modelBreak"><summary>All recorded models · ${num(recorded.priced)} of ${num(recorded.total)} tokens priced</summary>${modelRows(recorded.items)}</details>`:''}
+    <div class="line">${options(['All','Conflicts','Gaps'],mode,'inspect-mode')}<small>${selection.length===1?'1 entry':num(selection.length)+' entries'}</small></div>
+    <div class="inspectGrid"><span>Profile / date</span><span>Reported</span><span>This PC</span><span>Difference</span><span>Local USD</span></div>
+    ${selection.map(({p,date:stamp,reported,local,delta})=>`<details><summary class="inspectGrid">
+      <span><b>${date(stamp,true)}</b><small>${esc(label(p))}${!hidden&&p.workspace?' · '+esc(p.workspace):''}</small></span>
+      <span>${num(reported)}</span><span>${num(local.total)}</span><span class="${delta>0?'warn':''}">${delta>0?'+':''}${num(delta)}</span>
+      <b>${local.priced?dollarsText(local.dollars):'—'}</b></summary>
+      <small>${delta==null?'No daily report. Excluded from the projection.':delta>0?'Local count exceeds the daily report. Only the reported count is projected.':!local.total?'No local requests on this date.':num(local.priced)+' tokens with a published API rate.'}</small>${modelRows(local.items)}</details>`).join('')||'<p>No entries match this filter.</p>'}
+    </div>`)
+}
+function weekly(t){
+  const w=weekComparison(current(),t.days.at(-1)?.date)
+  if(!w)return ''
+  const diff=w.current-w.previous
+  const line=(a,b,n)=>`<div class="weekLine"><span>${date(a)} – ${date(b)}</span><i><b style="width:${n*100/Math.max(w.previous,w.current,1)}%"></b></i><strong>${num(n)}</strong></div>`
+  return `<section class="weeks"><div class="line"><h2>Week over week</h2><b>${!w.pairs?'':w.percent==null?(diff?'+'+num(diff)+' tokens':'No change'):(diff>0?'+':'')+w.percent+'%'}</b></div>
+    ${w.pairs?line(w.start,w.end,w.current)+line(w.previousStart,w.previousEnd,w.previous):'<p>No matching reports for the previous week.</p>'}
+    <small>Week through ${date(w.end,true)} · ${w.pairs} of ${w.possible} daily reports matched by profile and weekday</small></section>`
+}
 function showModels(){
   const box=$('#models')
   if(!box)return
   const list=current(),{days}=totals(list,range)
-  const {items,total,dollars,credits,priced,credited,byProfile,reported,missing,conflicts,unmatched,
+  const {items,total,dollars,credits,priced,credited,byProfile,reported,missing,conflicts,unmatched,recorded,daily,excess,shortfall,localOnly,
     projected,gapCost,periodTokens,unestimated}=costReport(localUsage||[],list,days)
   const expanded=box.querySelector('details')?.open
   const refresh=`${icon('RefreshCw')}${modelRequest?'Refreshing…':'Refresh'}`
@@ -344,11 +460,9 @@ function showModels(){
   const updated=scannedAt?'Updated '+new Date(scannedAt).toLocaleTimeString():''
   const title=`<div class="line"><h2>Models & cost</h2><div class="actions"><small>${updated}</small><button id="rescan" data-rescan aria-label="Refresh models and cost" ${busy}>${refresh}</button></div></div>
     <p>${filter?esc(label(list[0])):'All profiles'} · ${span(days)}</p>`
-  const dollarsText=n=>n>0&&n<.01?'&lt;$0.01':n.toLocaleString('en-US',{style:'currency',currency:'USD'})
   const decimal=n=>n.toLocaleString('en-US',{maximumFractionDigits:3})
   const percent=priced===reported?'100':Math.min(99.9,Math.round(1000*priced/reported)/10)
-  const noRecord=reported-total-conflicts
-  const reasons=[['Local and reported counts disagree',conflicts],['No matching local record',noRecord],['No published API rate',total-priced]]
+  const reasons=[['Reported tokens on days with higher local counts',conflicts],['No matching local record',shortfall],['No published API rate',total-priced]]
   const estimate=projected!=null?dollarsText(projected):'—'
   $('#costLabel').textContent=unestimated&&projected!=null?'Partial projection':'Projected API cost'
   $('#localCost').innerHTML=!localUsage&&modelRequest?'…':estimate
@@ -364,16 +478,18 @@ function showModels(){
       ${metric('Check','Matched cost',priced?dollarsText(dollars):'—',num(priced)+' priced tokens')}
       ${metric('TrendingUp','Estimated gap',missing>unestimated?dollarsText(gapCost):'—',num(missing-unestimated)+' tokens estimated')}
     </div>
-    <div class="milestone coverage"><div class="line"><b>${num(reported)} reported tokens</b><small>${reported?percent+'% matched · ':''}${num(missing)} missing tokens</small></div>
+    <div class="milestone coverage"><div class="line"><b>${num(reported)} reported tokens</b><small>${reported?percent+'% matched · ':''}${num(missing)} without a direct price</small></div>
     <progress value="${priced}" max="${reported||1}" aria-label="Share of reported tokens priced"></progress></div>
     ${unestimated?`<p class="warn">${num(unestimated)} tokens are excluded. Their profiles have no priced sample for this period.</p>`:''}
-    ${byProfile.length>1?`<table class="accountCosts" aria-label="API cost by profile"><thead><tr><th>Profile</th><th>Reported</th><th>Priced</th><th>Missing</th><th>Projected USD</th></tr></thead>
+    ${byProfile.length>1?`<table class="accountCosts" aria-label="API cost by profile"><thead><tr><th>Profile</th><th>Reported</th><th>Priced</th><th>Unmatched</th><th>Projected USD</th></tr></thead>
     <tbody>${byProfile.map(r=>`<tr><td>${who(r.p)}</td><td>${num(r.reported)}</td><td>${r.reported==null?'—':num(r.priced)}</td><td>${r.reported==null?'—':num(r.missing)}</td><td>${r.projected==null?'—':dollarsText(r.projected)}</td></tr>`).join('')}</tbody></table>`:''}
-    ${missing?`<div class="gapInfo">
-      <h3>Why tokens are missing</h3>
+    <div class="gapInfo">
+      <div class="line"><h3>Cost inspector</h3><button id="inspect">Review daily counts ${icon('ArrowUpRight')}</button></div>
+      ${excess?`<p>Local sessions exceed the daily reports by <b>${num(excess)} tokens</b> on conflicting dates. The projection excludes those extra tokens.</p>`:''}
       ${reasons.filter(([,n])=>n).map(([reason,n])=>`<div class="line"><span>${reason}</span><b>${num(n)}</b></div>`).join('')}
-      <p>These tokens are already in your reported total. ${missing>unestimated?'We estimate gaps using that profile’s average cost per token on the same day. ':''}${periodTokens?num(periodTokens)+' tokens use the profile’s average for this period because no daily rate was available.':''}</p>
-    </div>`:''}
+      ${localOnly?`<p>${num(localOnly)} local tokens had no corresponding daily report.</p>`:''}
+      <p>${missing>unestimated?'Unmatched usage uses the profile’s daily rate. ':''}${periodTokens?num(periodTokens)+' tokens use its average for the period. ':''}${recorded.priced?'Local requests with known rates would cost '+dollarsText(recorded.dollars)+' at API prices. This separate figure overlaps the projection.':''}</p>
+    </div>
     ${total?`<h3>Matched models</h3>
     <table><thead><tr><th>Model</th><th>Uncached input</th><th>Cached input</th><th>Output</th><th>Est. USD</th></tr></thead><tbody>
     ${items.map((m,i)=>`<tr><td><i style="background:${colors[i%colors.length]}"></i>${names(m.id)}</td>${[m.input,m.cached,m.output].map(n=>`<td title="${num(n)}">${short(n)}</td>`).join('')}<td>${m.api?dollarsText(m.cost):'—'}</td></tr>`).join('')}</tbody></table>
@@ -385,7 +501,7 @@ function showModels(){
     <small>This separate comparison includes local requests on days with conflicting or absent reports. Do not add it to the projection.</small>`:''}
     <p>The projection adds matched costs and estimated gaps. For conflicting counts, only the reported token count is multiplied by the local rate. A profile’s average is its local API cost divided by its priced tokens on reported dates.</p>
     <p>Standard rates per million tokens, checked Dec 30, 2026. Multiply uncached input, cached input and output by their respective prices, then add the results. Long rates apply above 272,000 input tokens where published.</p>
-    ${items.map(m=>`<div class="rateLine"><b>${names(m.id)}</b><small>USD · ${m.api?m.api.map(n=>'$'+n).join(' / '):'Unavailable'}</small><small>Credits · ${m.credit?m.credit.join(' / '):'Unavailable'}</small></div>`).join('')}
+    ${recorded.items.map(m=>`<div class="rateLine"><b>${names(m.id)}</b><small>USD · ${m.api?m.api.map(n=>'$'+n).join(' / '):'Unavailable'}</small><small>Credits · ${m.credit?m.credit.join(' / '):'Unavailable'}</small></div>`).join('')}
     <small>OpenAI API pricing · developers.openai.com/api/docs/pricing</small><small>ChatGPT Plus, Pro and Business · help.openai.com/en/articles/12642688</small>
     </details></div>`)
   draw()
@@ -400,6 +516,7 @@ function analytics(t,s){
     <div class="line"><small>${span(t.days)}</small>${options(['Day','Week','Month'],unit,'unit')}</div>${chart(t,true)}${change(current())}
     <div class="line"><small>Forecast includes partial days and skips missing days.</small><button class="plain link" id="rate">${prefs.rate?'Custom estimate · '+price:'Set a custom rate'}</button></div></section>
     <section id="models"></section>
+    ${weekly(t)}
     ${heatmap(t)}
     <section><h2>Profile comparison</h2><small>Reported tokens in this period</small>${comparison(t)}</section>`
 }
@@ -434,6 +551,10 @@ function profileResults(){
   if(order==='name')matches.sort((a,b)=>label(a).localeCompare(label(b)))
   if(order==='usage')matches.sort((a,b)=>Number(BigInt(b.duplicate?-1:b.tokens??-1)-BigInt(a.duplicate?-1:a.tokens??-1)))
   if(order==='issues')matches.sort((a,b)=>Number(!!b.error)-Number(!!a.error))
+  if(order==='limit'){
+    const used=p=>activity([p],null,[]).limit?.usedPercent??-1
+    matches.sort((a,b)=>used(b)-used(a))
+  }
   return matches.length?table(matches,totals(rows).total):'<p>No matching profiles.</p>'
 }
 function current(){return filter?rows.filter(p=>key(p)===filter&&!p.duplicate):rows}
@@ -462,17 +583,18 @@ function render(){
   const view=$('#view')
   if(page==='Settings')settings(view)
   else if(page==='Wrapped')view.append(wrapped({total:t.total,counted:t.counted,days:t.days,save:base64=>send('savePng',base64)}))
-  else if(page==='Overview')view.innerHTML=overview(t,s,list)
+  else if(page==='Overview'){view.innerHTML=overview(t,s,list);refreshActivity()}
   else if(page==='Analytics'){
     view.innerHTML=analytics(t,s)
-    if(!modelRequest&&Date.now()-scannedAt>600000&&host)scanModels()
-    else showModels()
+    pollLocal()
+    showModels()
   }
   else if(page==='Records')view.innerHTML=records(t,s)
   else {
     view.innerHTML=`<section class="profilePage"><div class="line"><h2>${all.counted} counted · ${all.counted?num(all.total):'—'} tokens</h2>${button('refresh','RefreshCw','Refresh')}</div>
     <p>Choose a profile to filter usage. Open Codex opens that account in its own desktop window.</p>
-    ${rows.length?`<div class="directory"><input id="search" type="search" value="${esc(query)}" aria-label="Search profiles" placeholder="Search profiles"><div class="segments" id="order" role="group" aria-label="Sort profiles">${Object.entries({default:'Default',usage:'Most tokens',name:'Name A–Z',issues:'Errors first'}).map(([value,text])=>`<button data-order="${value}" aria-pressed="${value===order}">${text}</button>`).join('')}</div></div><div id="results">${profileResults()}</div>`:'<p>No profiles connected.</p>'}
+    ${all.counted?'<button id="profileLimits">Account limits &amp; live usage</button>':''}
+    ${rows.length?`<div class="directory"><input id="search" type="search" value="${esc(query)}" aria-label="Search profiles" placeholder="Search profiles"><div class="segments" id="order" role="group" aria-label="Sort profiles">${Object.entries({default:'Default',usage:'Most tokens',limit:'Least left',name:'Name A–Z',issues:'Errors first'}).map(([value,text])=>`<button data-order="${value}" aria-pressed="${value===order}">${text}</button>`).join('')}</div></div><div id="results">${profileResults()}</div>`:'<p>No profiles connected.</p>'}
     ${rows.some(p=>p.id==='pc')?'':button('local','Monitor','Include this PC')}</section>`
     if(rows.length){
       $('#order').onclick=e=>{
@@ -527,6 +649,19 @@ document.addEventListener('click',e=>{
   const b=e.target.closest('button')
   if(!b||b.disabled||b.id==='close')return
   const d=b.dataset,id=b.id
+  if(id==='inspect')return inspectCosts()
+  if(d.inspectMode){
+    inspectCosts(d.inspectMode)
+    dialog.querySelector('[data-inspect-mode][aria-pressed=true]').focus()
+    return
+  }
+  if(id==='workspaceNames'){
+    workspacePicker(b.getAttribute('aria-pressed')!=='true')
+    $('#workspaceNames').focus()
+    return
+  }
+  if(id==='profileLimits'||id==='viewLive')return liveDialog()
+  if(id==='refreshLimits')return send('refresh')
   if(b.hasAttribute('data-rescan'))return scanModels(true)
   if(id==='modelLink'){if(page!=='Analytics')go('Analytics');$('#models').scrollIntoView();return}
   if(d.start)return breakdown(d.start,d.end)
@@ -602,5 +737,31 @@ document.addEventListener('keydown',e=>{
     }
   }
 })
+const motion=matchMedia('(hover:hover) and (prefers-reduced-motion:no-preference) and (forced-colors:none)')
+let frame=0,lit
+function clearLight(){
+  cancelAnimationFrame(frame)
+  lit?.classList.remove('lit')
+  lit=null
+}
+document.addEventListener('pointermove',e=>{
+  if(!motion.matches||e.pointerType==='touch')return
+  const target=e.target.closest('section,nav button,dialog')
+  if(target!==lit)clearLight()
+  if(!target)return
+  lit=target
+  cancelAnimationFrame(frame)
+  frame=requestAnimationFrame(()=>{
+    const rect=target.getBoundingClientRect()
+    target.style.setProperty('--mx',e.clientX-rect.left+'px')
+    target.style.setProperty('--my',e.clientY-rect.top+target.scrollTop+'px')
+    target.classList.add('lit')
+  })
+})
+document.addEventListener('pointerleave',clearLight)
+window.addEventListener('blur',clearLight)
+document.addEventListener('scroll',clearLight,true)
+motion.addEventListener('change',clearLight)
 send('list')
-setInterval(()=>{if(!pending&&!dialog.open&&rows.length)send('refresh')},600000)
+setInterval(pollLocal,30000)
+setInterval(()=>{if(!pending&&(!dialog.open||$('#limitRows'))&&rows.length)send('refresh')},600000)

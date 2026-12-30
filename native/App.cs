@@ -11,7 +11,7 @@ using Microsoft.Web.WebView2.WinForms;
 
 [assembly: AssemblyTitle("TokenTally")]
 [assembly: AssemblyProduct("TokenTally")]
-[assembly: AssemblyVersion("4.4.1.0")]
+[assembly: AssemblyVersion("4.5.0.0")]
 
 static class App
 {
@@ -101,10 +101,30 @@ static class App
     }
 
     static NotifyIcon tray;
+    static void TrayAction(Form window,string action)
+    {
+        if(window.IsDisposed) return;
+        var view=window.Controls.OfType<WebView2>().FirstOrDefault();
+        if(view==null || view.IsDisposed) return;
+        try {
+            var web=view.CoreWebView2;
+            if(web!=null && web.Source==Home)
+                web.PostWebMessageAsJson(new JavaScriptSerializer().Serialize(new {trayAction=action}));
+        } catch(InvalidOperationException) { }
+    }
+
+    static void TrayValue(string label,string value)
+    {
+        var item=tray.ContextMenuStrip.Items[label];
+        if(String.IsNullOrWhiteSpace(value) || value.Length>64 || value.Any(Char.IsControl)) value="—";
+        item.Text=label+"  ·  "+value;
+    }
+
     static void RunWithTray(Form window)
     {
         using (var icon = new NotifyIcon())
         using (var menu = new ContextMenuStrip())
+        using (var live = new Timer { Interval = 30000 })
         using (var timer = new Timer { Interval = 6 * 60 * 60 * 1000 }) {
             tray = icon;
             icon.Icon = window.Icon;
@@ -116,11 +136,23 @@ static class App
                 window.WindowState = previous;
                 window.Activate();
             };
+            menu.ShowImageMargin=false;
+            foreach(var label in new[]{"Lifetime","Today (UTC)","Latest session","Limits"})
+                menu.Items.Add(new ToolStripLabel(label+"  ·  —") {
+                    Name=label, TextAlign=ContentAlignment.MiddleLeft, Padding=new Padding(8,3,8,3)
+                });
+            menu.Items.Add(new ToolStripSeparator());
             menu.Items.Add("Show TokenTally", null, restore);
+            menu.Items.Add("Open Analytics",null,(s,e)=>{ restore(s,e); TrayAction(window,"analytics"); });
+            menu.Items.Add("Refresh usage",null,(s,e)=>TrayAction(window,"refresh"));
+            menu.Items.Add(new ToolStripSeparator());
             icon.MouseClick += (s,e) => { if (e.Button == MouseButtons.Left) restore(s,e); };
+            // The embedded browser can throttle timers while the window is hidden.
+            live.Tick += (s,e) => TrayAction(window,"scan");
             window.Resize += (s,e) => {
-                if (window.WindowState == FormWindowState.Minimized) window.Hide();
-                else previous = window.WindowState;
+                live.Enabled=window.WindowState==FormWindowState.Minimized;
+                if(live.Enabled) window.Hide();
+                else previous=window.WindowState;
             };
             Updater pending = null;
             bool normalExit = false;
@@ -163,6 +195,9 @@ static class App
         public string theme { get; set; }
         public string total { get; set; }
         public string alert { get; set; }
+        public string today { get; set; }
+        public string session { get; set; }
+        public string limits { get; set; }
     }
 
     static void UpdateWindow(Form window, WebView2 view, CoreWebView2WebMessageReceivedEventArgs e)
@@ -183,6 +218,10 @@ static class App
             return;
         }
         if (tray == null || info.action != "tray") return;
+        TrayValue("Lifetime",info.total);
+        TrayValue("Today (UTC)",info.today);
+        TrayValue("Latest session",info.session);
+        TrayValue("Limits",info.limits);
         if (!String.IsNullOrEmpty(info.total) && info.total.Length <= 35)
             tray.Text = "TokenTally · " + info.total + " tokens";
         if (!String.IsNullOrWhiteSpace(info.alert) && info.alert.Length <= 240)

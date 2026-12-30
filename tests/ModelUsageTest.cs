@@ -85,6 +85,35 @@ class ModelUsageTest
             if(usage.Read(new[]{root},owners).Single(b=>b.profile=="added").input!=20)
                 throw new Exception("Previously excluded account was not rescanned");
             Console.WriteLine("PASS linked homes, account-scoped headers, fork ownership, deduplication and switched profiles");
+            var replay=Path.Combine(dir.FullName,"rollout-replay.jsonl");
+            string creator=Header("live-user","personal");
+            string next=Event(44,20,10,2).Replace("2026-02-02","2026-02-03");
+            File.WriteAllText(replay,creator+context+count+context.Replace("test","new")+next);
+            owners.Clear();
+            owners[Tuple.Create("live-user","personal")]="pc";
+            File.WriteAllBytes(Path.Combine(archive.FullName,"rollout-replay-copy.jsonl.zst"),Pack(creator+context+count));
+            usage.Read(homes,owners);
+            File.AppendAllText(replay,count+next);
+            var totals=usage.Read(homes,owners);
+            var last=usage.Live.Single();
+            if(totals.Length!=2 || totals.Sum(b=>b.input+b.output)!=44 || last.model!="gpt-new" ||
+                last.profile!="pc" || last.sessionTokens!=44 ||
+                last.lastActive!=new DateTimeOffset(2026,2,2,22,30,0,TimeSpan.Zero).ToUnixTimeMilliseconds())
+                throw new Exception("Replayed counters changed the session or UTC totals");
+            string recent=count.Replace("2026-02-02","2026-02-04");
+            File.WriteAllText(Path.Combine(dir.FullName,"rollout-new.jsonl"),Header("live-user","team")+context+recent);
+            string child=Header("live-user","personal").Replace("\"account_scoped\":true","\"source\":{\"subagent\":{}},\"account_scoped\":true");
+            File.WriteAllText(Path.Combine(dir.FullName,"rollout-child.jsonl"),child+context+recent);
+            owners[Tuple.Create("live-user","team")]="work";
+            usage.Read(homes,owners);
+            if(usage.Live.Length!=2 || usage.Live[0].profile!="work" || usage.Live[1].sessionTokens!=44)
+                throw new Exception("Latest session per profile");
+            string encoded=new JavaScriptSerializer().Serialize(usage.Live);
+            if(encoded.Contains("live-user") || encoded.Contains("personal") || encoded.Contains("team"))
+                throw new Exception("Live session exposed an account identifier");
+            owners.Clear();
+            if(usage.Read(homes,owners).Length!=0 || usage.Live.Length!=0) throw new Exception("Unlinked session");
+            Console.WriteLine("PASS replay counters, latest active models, UTC activity and cleared identities");
         } finally {
             foreach(var f in dir.GetFiles()) f.Delete();
             foreach(var f in archive.GetFiles()) f.Delete();

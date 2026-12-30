@@ -19,7 +19,7 @@
 1. Put the unsigned EXE in a writable folder on Windows x64. You need Microsoft Edge WebView2, .NET Framework 4.8 and an existing [Codex CLI](https://developers.openai.com/codex/cli/) or a compatible Codex Desktop installation. TokenTally never downloads or bundles Codex.
 2. Open TokenTally. It looks for the CLI through PowerShell, npm, Windows paths and Codex Desktop. If needed, use **How it works → Locate Codex**. **This PC** follows the current Codex CLI sign-in.
 3. Choose **Add profile** and sign in through the OpenAI browser window for each additional account or workspace. Organizational restrictions still apply. If you sign into a profile already connected, TokenTally offers other accessible workspaces when Codex supplies them.
-4. The total refreshes on startup and every ten minutes. Minimize to the Windows tray for background tracking. Click the tray icon to restore the window. Close the app or choose **Quit** to exit.
+4. The total refreshes on startup and every ten minutes. Minimize to the Windows tray for background tracking. Right-click the tray icon for usage, Analytics and refresh shortcuts. Click the icon to restore the window. Close the app or choose **Quit** to exit.
 
 Open **Settings** from the top bar or press **Ctrl+,**. Themes apply immediately. Alert thresholds and rates save when you leave the field. Choose **Done** or press **Esc** to return. From Analytics, click the rate to edit it directly.
 
@@ -28,6 +28,7 @@ Open **Settings** from the top bar or press **Ctrl+,**. Themes apply immediately
 | Goal | Control | Effect |
 |---|---|---|
 | Inspect one account | **All profiles** or click a row | Filters Overview, Analytics, model costs, Records and Wrapped. |
+| Check available limits | **Profiles → Account limits & live usage** | Compare remaining percentages and reset times. Use **Refresh accounts** to check again. |
 | Change the active workspace | **Switch Codex** on Overview or Profiles, or **Ctrl+Shift+S** from any tab | Shows the choices offered by your CLI. Confirm before switching. Restart existing Codex sessions to pick up changes. |
 | Work under a different linked account | **Open Codex** under a linked profile on Overview or Profiles | Confirm to open that profile in its own desktop window. Check the displayed account before working. |
 | Rename, recolor or remove a profile | **…** on the row | Removing This PC leaves Codex signed in. Removing an added profile signs out its separate connection. |
@@ -44,10 +45,13 @@ TokenTally reads [account/usage/read](https://learn.chatgpt.com/docs/app-server#
 
 - **Overview** adds the latest lifetime reading once per distinct user and workspace. It keeps saved readings clearly labeled when offline and excludes unavailable profiles without readings. IDs are preferred. If unavailable, matching falls back to email, plan type and workspace name.
 - **Analytics** groups saved daily readings by day, Monday-based week or month. Mint bars have full profile coverage. Purple bars are partial. A gap means no report. A refresh replaces each date and keeps older observations. Missing dates never count as zero. History starts with whatever the service returns.
-- **Forecast** uses at least three reported days, including partial ones. The optional custom estimate uses your own blended rate for profile totals.
+- **Account limits** shows the Codex windows each account reports. Overview highlights the lowest remaining percentage across the selected profiles. An expired window needs a fresh reading. Offline, missing and stale limits are unavailable. Each window has its own allowance, so percentages are kept separate.
+- **On this PC** checks linked local sessions every 30 seconds. Today starts at midnight UTC. The latest session can span several days and shows its most recent model. Local counts never increase the official lifetime total.
+- **Forecast** uses at least three reported days, including partial ones. The optional custom estimate uses your own blended rate for profile totals. The weekly comparison pairs the same weekday for the same profile in consecutive weeks.
 - **Models & cost** uses the same profiles and dates as Reported usage. It scans connected Codex folders on this PC and matches each session to the user and workspace in its first header. Copies of a session count once. Use **Refresh** above or below the model table to rescan. This never changes the lifetime counter.
 - **Records** shows the peak day, active days, longest observed streak and token milestones. Unknown dates break streaks. The activity calendar lives in Analytics and covers 52 weeks through the latest reading.
-- **Wrapped** lets you share a lifetime, 7-day, 28-day or all-reported recap. Peaks artwork follows your daily usage. Cards and copied summaries include the peak date and mark partial coverage while keeping emails, names and workspaces private.
+- **Cost inspector** opens from **Models & cost → Review daily counts**. Expand a date to check model usage, cached input, output and API cost. Conflicts shows where local counts exceed a daily report. Gaps shows missing counts and prices. Local costs overlap the projected total. Never add the two together.
+- **Wrapped** lets you share a lifetime, 7-day, 28-day, month, year or all-reported recap. Use the arrows to browse periods. Choose from six artworks including Bloom and Ribbon. Cards and copied summaries include the peak date and mark partial coverage while keeping emails, names and workspaces private.
 - **Alerts** use the combined reported total for the UTC day or month. They depend on refresh timing, reporting delays and Windows notification settings. Settings also offers dark, light and system themes.
 - **Exports** include daily CSV, Print / PDF through the system print dialog, and a 1080 × 1350 PNG under Wrapped. Printouts can include account labels. Hide details first if sharing.
 

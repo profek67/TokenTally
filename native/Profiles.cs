@@ -9,6 +9,12 @@ using System.Threading;
 using System.Threading.Tasks;
 using System.Web.Script.Serialization;
 
+sealed class RateWindow
+{
+    public int usedPercent,windowDurationMins;
+    public long resetsAt;
+}
+
 sealed class CliSession
 {
     public string session,account,user,label,workspaceKind;
@@ -160,12 +166,15 @@ sealed class Profiles
         if(!File.Exists(path)) return new List<Entry> { new Entry { id=Local } };
         try {
             var bytes=ProtectedData.Unprotect(File.ReadAllBytes(path),null,DataProtectionScope.CurrentUser);
-            return json.Deserialize<List<Entry>>(Encoding.UTF8.GetString(bytes));
+            var entries=json.Deserialize<List<Entry>>(Encoding.UTF8.GetString(bytes));
+            MergeHistory(entries);
+            return entries;
         } catch { throw new UserError("Couldn’t read saved profiles. Use the original Windows account."); }
     }
 
     void Save(List<Entry> entries)
     {
+        MergeHistory(entries);
         var bytes=Encoding.UTF8.GetBytes(json.Serialize(entries));
         string temp=path+".tmp";
         File.WriteAllBytes(temp,ProtectedData.Protect(bytes,null,DataProtectionScope.CurrentUser));
@@ -189,10 +198,9 @@ sealed class Profiles
         if(!sameUser) return false;
         if(!String.IsNullOrWhiteSpace(a.workspaceId) && !String.IsNullOrWhiteSpace(b.workspaceId))
             return a.workspaceId==b.workspaceId;
-        // Older snapshots lack IDs. Keep an unnamed personal plan separate from an organization.
-        if(Personal(a.plan) && Organization(b.plan) || Personal(b.plan) && Organization(a.plan)) return false;
-        return String.IsNullOrWhiteSpace(a.workspace) || String.IsNullOrWhiteSpace(b.workspace) ||
-            String.Equals(a.workspace,b.workspace,StringComparison.OrdinalIgnoreCase);
+        // Older snapshots lack IDs. An unnamed organization is never a wildcard.
+        if(Personal(a.plan) || Personal(b.plan)) return Personal(a.plan) && Personal(b.plan);
+        return !String.IsNullOrWhiteSpace(a.workspace) && String.Equals(a.workspace,b.workspace,StringComparison.OrdinalIgnoreCase);
     }
 
     static bool Personal(string plan)
@@ -200,10 +208,28 @@ sealed class Profiles
         return new[]{"free","go","plus","pro","prolite","promax"}.Contains(plan);
     }
 
-    static bool Organization(string plan)
+    static void RequireWorkspace(ProfileSnapshot profile)
     {
-        return new[]{"team","business","enterprise","edu","edu_plus","edu_pro","ent26","enterprise_cbp_automation",
-            "enterprise_cbp_usage_based","self_serve_business_prolite","self_serve_business_usage_based"}.Contains(plan);
+        if(!Personal(profile.plan) && String.IsNullOrWhiteSpace(profile.workspaceId) && String.IsNullOrWhiteSpace(profile.workspace))
+            throw new UserError("Codex could not identify this workspace. Check your sign-in and refresh.");
+    }
+
+    static void MergeHistory(List<Entry> entries)
+    {
+        // The PC login can move between linked workspaces. Preserve dates on both sides of a switch.
+        var known=entries.Concat(entries.Where(e=>e.previous!=null).SelectMany(e=>e.previous))
+            .Where(e=>e.data!=null && e.data.lifetimeTokens.HasValue);
+        foreach(var e in known)
+            foreach(var d in e.data.dailyUsageBuckets??new Daily[0])
+                if(d!=null && d.observed==0) d.observed=e.updated;
+        foreach(var group in known.Where(e=>!String.IsNullOrWhiteSpace(e.data.userId) &&
+                !String.IsNullOrWhiteSpace(e.data.workspaceId)).GroupBy(e=>Tuple.Create(e.data.userId,e.data.workspaceId))){
+            if(group.Count()<2) continue;
+            var days=group.SelectMany(e=>e.data.dailyUsageBuckets??new Daily[0]).Where(d=>d!=null)
+                .GroupBy(d=>d.startDate).Select(g=>g.OrderByDescending(d=>d.observed).First())
+                .OrderBy(d=>d.startDate,StringComparer.Ordinal).ToArray();
+            foreach(var e in group) e.data.dailyUsageBuckets=days;
+        }
     }
 
     static IEnumerable<Entry> Ranked(List<Entry> entries)
@@ -244,7 +270,8 @@ sealed class Profiles
                 email=s==null?null:s.email, workspace=s==null?null:
                     String.IsNullOrWhiteSpace(s.workspace) && Personal(s.plan)?"Personal":s.workspace,plan=s==null?null:s.plan,
                 tokens=s==null || !s.lifetimeTokens.HasValue?null:s.lifetimeTokens.Value.ToString(System.Globalization.CultureInfo.InvariantCulture),
-                days=s==null?null:s.dailyUsageBuckets
+                days=s==null || s.dailyUsageBuckets==null?null:s.dailyUsageBuckets.Select(d=>new {d.startDate,d.tokens}).ToArray(),
+                limits=s==null || item.error!=null || item.updated<DateTimeOffset.UtcNow.AddMinutes(-15).ToUnixTimeMilliseconds()?null:s.limits
             });
         }
         return rows;
@@ -252,6 +279,7 @@ sealed class Profiles
 
     static void SetIdentity(Entry entry,ProfileSnapshot profile)
     {
+        RequireWorkspace(profile);
         if(Same(entry.data,profile)) return;
         if(entry.id!=Local && entry.data!=null)
             throw new UserError("The signed-in profile changed. Remove this entry and add the profile again.");
@@ -274,6 +302,8 @@ sealed class Profiles
             entry.error="OpenAI hasn’t provided a lifetime count for this profile.";
             return;
         }
+        long updated=DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        foreach(var d in s.dailyUsageBuckets??new Daily[0]) if(d!=null) d.observed=updated;
         var days=new SortedDictionary<string,Daily>(StringComparer.Ordinal);
         foreach(var day in (entry.data.dailyUsageBuckets??new Daily[0]).Concat(s.dailyUsageBuckets??new Daily[0])) {
             DateTime date;
@@ -283,7 +313,7 @@ sealed class Profiles
         }
         s.dailyUsageBuckets=days.Values.ToArray();
         entry.data=s;
-        entry.updated=DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        entry.updated=updated;
         entry.error=null;
     }
 
@@ -364,11 +394,13 @@ sealed class Profiles
             try {
                 using(var client=new CodexClient(exe,home)){
                     entry.data=await client.Login(ct);
+                    RequireWorkspace(entry.data);
                     if(PickWorkspace!=null && entries.Any(e=>Same(e.data,entry.data))) {
                         var names=await client.OtherWorkspaces(entry.data,ct);
                         if(names.Length>0) {
                             int choice=await PickWorkspace(names,ct);
                             entry.data=await client.SelectWorkspace(choice,ct);
+                            RequireWorkspace(entry.data);
                         }
                     }
                     if(entries.Any(e=>Same(e.data,entry.data)))

@@ -12,7 +12,7 @@ using Json = System.Collections.Generic.Dictionary<string,object>;
 sealed class Daily
 {
     public string startDate;
-    public long tokens;
+    public long tokens, observed;
 }
 
 sealed class ProfileSnapshot
@@ -20,6 +20,7 @@ sealed class ProfileSnapshot
     public string userId, email, workspaceId, workspace, plan;
     public long? lifetimeTokens;
     public Daily[] dailyUsageBuckets;
+    public RateWindow[] limits;
 }
 
 sealed class CodexClient : IDisposable
@@ -181,7 +182,7 @@ sealed class CodexClient : IDisposable
             try {
                 if (!initialized) {
                     await Call("initialize", new {
-                        clientInfo = new { name = "tokentally", title = "TokenTally", version = "4.4.1" },
+                        clientInfo = new { name = "tokentally", title = "TokenTally", version = "4.5.0" },
                         capabilities = new { experimentalApi = true }
                     }, stop).ConfigureAwait(false);
                     Send(new { method = "initialized", @params = new {} });
@@ -217,9 +218,27 @@ sealed class CodexClient : IDisposable
         return info;
     }
 
-    public Task<ProfileSnapshot> Read(CancellationToken ct)
+    static RateWindow[] Windows(Json result)
     {
-        return Run(ct, 45, async stop => {
+        var limits=Get(Get(result,"rateLimitsByLimitId") as Json,"codex") as Json ?? Get(result,"rateLimits") as Json;
+        var id=Get(limits,"limitId");
+        if(id!=null && !Equals(id,"codex")) return null;
+        var windows=new List<RateWindow>();
+        foreach(var key in new[]{"primary","secondary"}){
+            var w=Get(limits,key) as Json;
+            var used=Get(w,"usedPercent");
+            var minutes=Get(w,"windowDurationMins");
+            var reset=Get(w,"resetsAt");
+            if(!(used is int) || (int)used<0 || (int)used>100 || !(minutes is int) || (int)minutes<=0 ||
+                !(reset is int || reset is long) || Convert.ToInt64(reset)<=0 || Convert.ToInt64(reset)>253402300799L) continue;
+            windows.Add(new RateWindow {usedPercent=(int)used,windowDurationMins=(int)minutes,resetsAt=Convert.ToInt64(reset)});
+        }
+        return windows.Count==0?null:windows.ToArray();
+    }
+
+    public async Task<ProfileSnapshot> Read(CancellationToken ct)
+    {
+        var snapshot=await Run(ct, 45, async stop => {
             var first = await Identity(stop).ConfigureAwait(false);
             var result = await Call("account/usage/read", null, stop).ConfigureAwait(false);
             var last = await Identity(stop).ConfigureAwait(false);
@@ -237,7 +256,18 @@ sealed class CodexClient : IDisposable
                 return new Daily { startDate = date, tokens = Count(Get(day,"tokens")) };
             }).ToArray();
             return last;
-        });
+        }).ConfigureAwait(false);
+        // Optional quota reads must not turn a successful usage refresh into an error.
+        if(!String.IsNullOrWhiteSpace(snapshot.userId) && !String.IsNullOrWhiteSpace(snapshot.workspaceId)){
+            try {
+                snapshot.limits=await Run(ct,4,async stop=>{
+                    var result=await Call("account/rateLimits/read",null,stop).ConfigureAwait(false);
+                    var after=await Identity(stop).ConfigureAwait(false);
+                    return after.userId==snapshot.userId && after.workspaceId==snapshot.workspaceId?Windows(result):null;
+                }).ConfigureAwait(false);
+            } catch(UserError) {}
+        }
+        return snapshot;
     }
 
     public Task<ProfileSnapshot> Login(CancellationToken ct)

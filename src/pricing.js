@@ -37,27 +37,41 @@ export function costReport(rows,profiles,days){
     }
     accounts.set(p.id,{p,readings})
   }
-  const unmatched=[]
+  const unmatched=[],recorded=[],daily=[]
   for(const row of rows){
     const account=accounts.get(row.profile)
     if(!account||!dates.has(row.date)||!valid(row))continue
+    recorded.push(row)
+    if(!account.readings.has(row.date))account.readings.set(row.date,{tokens:null,local:0,rows:[]})
     const d=account.readings.get(row.date)
-    if(!d){unmatched.push(row);continue}
     d.local+=row.input+row.output
     d.rows.push(row)
   }
   const matched=[],byProfile=[]
-  let reported=0,conflicts=0,gapCost=0,unestimated=0,periodTokens=0
+  let reported=0,conflicts=0,gapCost=0,unestimated=0,periodTokens=0,excess=0,shortfall=0,localOnly=0
   for(const {p,readings} of accounts.values()){
-    let sum=0,priced=0,dollars=0,estimate=0,unsampled=0,sampleCost=0,sampleTokens=0
-    for(const d of readings.values()){
-      sum+=d.tokens
+    let sum=null,priced=0,dollars=0,estimate=0,unsampled=0,sampleCost=0,sampleTokens=0
+    let localTokens=0,localPriced=0,localCost=0
+    for(const [date,d] of readings){
       const local=modelReport(d.rows)
-      const conflict=d.local>d.tokens
+      localTokens+=local.total
+      localPriced+=local.priced
+      localCost+=local.dollars
+      const delta=d.tokens==null?null:d.local-d.tokens
+      daily.push({p,date,reported:d.tokens,local,delta})
+      if(delta==null){
+        localOnly+=d.local
+        unmatched.push(...d.rows)
+        continue
+      }
+      sum+=d.tokens
+      const conflict=delta>0
       if(conflict){
+        excess+=delta
         conflicts+=d.tokens
         unmatched.push(...d.rows)
       }else{
+        shortfall-=delta
         matched.push(...d.rows)
         priced+=local.priced
         dollars+=local.dollars
@@ -77,12 +91,13 @@ export function costReport(rows,profiles,days){
     }else{
       unestimated+=unsampled
     }
-    byProfile.push({p,reported:readings.size?sum:null,priced,missing:sum-priced,dollars,
+    byProfile.push({p,reported:sum,priced,missing:sum-priced,dollars,localTokens,localPriced,localCost,
       projected:sampleTokens?dollars+estimate:null})
     reported+=sum
   }
   const report=modelReport(matched)
   return {...report,byProfile,reported,missing:reported-report.priced,conflicts,unmatched:modelReport(unmatched),
+    daily:daily.sort((a,b)=>b.date.localeCompare(a.date)),recorded:modelReport(recorded),excess,shortfall,localOnly,
     gapCost,periodTokens,unestimated,projected:reported>unestimated?report.dollars+gapCost:null}
 }
 

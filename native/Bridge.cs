@@ -104,7 +104,7 @@ sealed class Bridge
                 Dictionary<Tuple<string,string>,string> owners;
                 var homes=profiles.UsageHomes(out owners);
                 var buckets=await Task.Run(()=>models.Read(homes,owners));
-                Reply(new {request,result=buckets});
+                Reply(new {request,result=buckets,live=models.Live});
             } catch(Exception) { Reply(new {request,error="Unable to read local Codex usage."}); }
             finally { readingModels=false; }
             return;

@@ -383,3 +383,71 @@ dialog:has(.workspaces[aria-busy=true]){animation:showChoices .16s ease-out}
 @keyframes softPulse{from{opacity:.4}to{opacity:1}}
 @keyframes showChoices{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:translateY(0)}}
 @media(prefers-reduced-motion:reduce){.picker p svg,.busy svg{animation:none}}
+
+/* A pointer highlight sits behind content and never obscures chart interactions. */
+@media screen and (hover:hover) and (prefers-reduced-motion:no-preference) and (forced-colors:none){
+  section,nav button,dialog{isolation:isolate}
+  section{position:relative}
+  section::before,nav button::before,dialog::before{
+    content:"";position:absolute;inset:0;z-index:-1;pointer-events:none;border-radius:inherit;
+    background:radial-gradient(var(--radius,330px) circle at var(--mx,50%) var(--my,50%),color-mix(in srgb,var(--purple) 18%,transparent),transparent 95%);
+    opacity:0;transition:opacity .32s ease-out
+  }
+  nav button{--radius:76px}
+  .lit::before{opacity:1;transition-duration:.12s}
+}
+#live{display:grid;grid-template-columns:1fr 1.1fr 1.45fr 1.25fr;align-items:center;padding-block:17px;gap:12px}
+#live h2{font-size:17px;margin-bottom:4px}
+#live.ready h2:before{content:"";display:inline-block;border-radius:50%;width:8px;height:8px;background:var(--mint);margin:0 9px 2px 0}
+#live>div+div,#viewLive{border-left:1px solid var(--line);padding-left:clamp(12px,2vw,28px)}
+#live strong{display:block;font-size:clamp(17px,1.8vw,23px);margin-top:3px}
+#viewLive{text-align:left;justify-content:space-between;border-radius:0;color:var(--purple)}
+#viewLive small{margin-bottom:5px}
+#viewLive b{font-size:15px;font-weight:600}
+#profileLimits{margin-bottom:12px;color:var(--purple)}
+.limitRow{padding:15px 0;border-block-start:1px solid var(--line)}
+.limitRow>small,.quota{margin-top:10px}
+.quota{display:flex;align-items:center;gap:10px;font-size:14px}
+.quota progress{flex:1;min-width:34px;appearance:none;height:7px}
+.quota progress::-webkit-progress-bar{background:var(--fill);border-radius:6px}
+.quota progress::-webkit-progress-value{background:var(--mint);border-radius:6px}
+.quota.warn progress::-webkit-progress-value{background:var(--warn)}
+.rowLimits{font-size:13px;white-space:nowrap}
+.rowLimits b:not(.warn){color:var(--mint)}
+.rowLimits div+div{margin-top:5px}
+.weeks .line>b{font-size:22px;color:var(--mint)}
+.weeks>small,.weeks p{margin-top:16px}
+.weekLine{display:grid;grid-template-columns:150px 1fr minmax(98px,16%);gap:16px;align-items:center;margin-top:16px;font-size:14px}
+.weekLine i,.weekLine i b{display:block;background:var(--fill);border-radius:6px;height:10px}
+.weekLine i b{background:var(--mint)}
+.weekLine+.weekLine i b{background:var(--purple)}
+.weekLine strong{text-align:right;font-size:16px}
+#models .gapInfo h3{margin:0}
+#models .gapInfo p{margin:8px 0}
+#inspect{font-size:13px;padding:7px 10px}
+dialog:has(.inspector){width:min(900px,95vw)}
+.inspector{font-size:14px}
+.inspector .line strong{overflow-wrap:anywhere}
+.inspector details{margin:0;border-top:1px solid var(--line)}
+.inspector details[open]{padding-bottom:13px}
+.inspector .modelBreak{margin-bottom:14px}
+.modelBreak summary{padding-top:12px}
+.inspectGrid{display:grid;grid-template-columns:minmax(120px,1.5fr) repeat(3,1fr) .7fr;align-items:center;gap:8px;text-align:right;color:var(--soft);padding:8px 0}
+.inspectGrid>:first-child{text-align:left}
+summary.inspectGrid{padding:12px 0;color:var(--text);list-style:none}
+summary.inspectGrid>:first-child{padding-left:18px;position:relative}
+summary.inspectGrid>:first-child:before{content:'›';position:absolute;left:0;top:-3px;color:var(--purple);font-size:19px}
+details[open]>summary.inspectGrid>:first-child:before{transform:rotate(90deg)}
+summary.inspectGrid:hover{background:var(--hover)}
+.inspectModel{display:grid;grid-template-columns:1fr auto 100px;text-align:right;gap:4px 12px;padding:10px 14px;background:var(--fill)}
+.inspectModel b:first-child,.inspectModel small{text-align:left}
+.inspectModel small{grid-column:1/-1}
+@media(max-width:950px){
+  #live{grid-template-columns:1fr 1fr 1.25fr 1.2fr}
+  #live small,#viewLive b,.rowLimits{font-size:12px}
+  .profilePage th:first-child,.profilePage td:first-child{width:29%}
+  .profilePage .amount{font-size:14px}
+  .inspectGrid{font-size:13px}
+}
+@media(max-width:710px){#live{grid-template-columns:1fr 1fr}.rowLimits{white-space:normal}}
+@media print{#inspect{display:none}}

@@ -1,7 +1,7 @@
 import {costReport,modelReport} from '../src/pricing.js'
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
-import {totals,summary,groupDays,csv,trend} from '../src/stats.js'
+import {totals,summary,groupDays,csv,trend,activity,weekComparison} from '../src/stats.js'
 test('no profiles vs actual zero',()=>{
   assert.equal(totals([]).counted,0)
   assert.equal(totals([{tokens:'0'}]).counted,1)
@@ -72,6 +72,12 @@ test('pricing matches profile, workspace and reported dates without filling gaps
   assert.equal(r.missing,400050)
   assert.equal(r.conflicts,50)
   assert.equal(r.unmatched.priced,100100)
+  assert.equal(r.excess,50)
+  assert.equal(r.localOnly,100000)
+  assert.equal(r.shortfall,390000)
+  assert.equal(r.daily.filter(d=>d.delta==null).length,1)
+  assert.equal(r.recorded.priced,1300100)
+  assert.equal(r.recorded.total,r.total+r.unmatched.total)
   assert.equal(r.dollars,9.6)
   assert.deepEqual(r.byProfile.map(p=>[p.reported,p.priced,p.missing]),[[800050,700000,100050],[800000,500000,300000],[null,0,0]])
   assert.equal(costReport(rows,[b],days).dollars,4)
@@ -98,4 +104,26 @@ test('projections use daily rates, then the same profile weighted average, witho
   assert.equal(costReport(rows,[profile('pc')],days.slice(1,2)).projected,2)
   assert.equal(costReport(rows,[profile('pc')],days.slice(2)).projected,null)
   assert.equal(costReport([],[profile('pc')],days).projected,null)
+})
+
+test('weekly comparison pairs the same profiles on corresponding weekdays, including zero',()=>{
+  const row=(...days)=>({tokens:'999',days:days.map(([startDate,tokens])=>({startDate,tokens}))})
+  const a=row(['2026-12-28',10],['2027-01-04',12],['2027-01-05',200])
+  const b=row(['2026-12-29',0],['2027-01-05',3])
+  const result=weekComparison([a,b,{...b,duplicate:true}],'2027-01-05')
+  assert.deepEqual([result.pairs,result.possible,result.previous,result.current,result.percent],[2,4,10,15,50])
+  assert.equal(weekComparison([b],'2027-01-05').percent,null)
+  assert.equal(weekComparison([a],'2027-01-13').pairs,0)
+})
+
+test('live usage is UTC, filtered and ignores expired limits and duplicate profiles',()=>{
+  const now=Date.parse('2026-12-30T00:01:00Z')
+  const limit={resetsAt:now/1000+120,usedPercent:12}
+  const a={id:'first',updated:now,tokens:'22',limits:[limit,{resetsAt:now/1000,usedPercent:99}]}
+  assert.equal(activity([{...a,updated:now-901000}],[],[],now).limit,undefined)
+  const b={id:'second',tokens:'33',duplicate:true}
+  const buckets=[{profile:'first',date:'2026-12-30',input:4,output:3,cached:2},{profile:'first',date:'2026-12-29',input:6,output:1},{profile:'second',date:'2026-12-30',input:10,output:2}]
+  const sessions=[{profile:'first',lastActive:now-20},{profile:'second',lastActive:now}]
+  assert.deepEqual(activity([a,b],buckets,sessions,now),{today:7,latest:sessions[0],limit})
+  assert.equal(activity([{...a,error:'offline'}],buckets,sessions,now).limit,undefined)
 })
