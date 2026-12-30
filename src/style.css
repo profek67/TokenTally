@@ -122,10 +122,16 @@ tbody tr:hover:not(.issue){background:color-mix(in srgb,var(--purple) 5%,transpa
 .milestone progress{display:block;margin-top:10px;border:0;border-radius:10px;overflow:hidden;height:9px}
 .milestone progress::-webkit-progress-bar{background:var(--fill)}
 .milestone progress::-webkit-progress-value{background:linear-gradient(90deg,var(--purple),var(--mint));border-radius:10px}
+.ranking .line{margin-bottom:4px}
 .ranking button i{height:8px;background:var(--fill);border-radius:12px}
 .ranking i b{display:block;height:100%;border-radius:12px;background:var(--purple)}
 .ranking button:first-of-type i b{background:var(--mint)}
-.ranking button small{text-align:right}
+.ranking button:hover:not(:disabled){background:var(--hover)}
+.ranking button:focus-visible{position:relative;z-index:1}
+.ranking .dayRank{font-size:13px;font-weight:700;color:var(--purple);text-align:center}
+.ranking .dayDate{font-weight:650;white-space:nowrap}
+.ranking .dayCoverage{color:var(--soft);text-align:right;white-space:nowrap}
+.ranking .dayTokens{text-align:right;font-size:16px;white-space:nowrap}
 .dayDetail{margin:-2px 0 9px;padding:14px 18px 16px 52px;border-bottom:1px solid var(--line);background:var(--fill);border-radius:0 0 10px 10px}
 .dayDetail>strong{display:block;font-size:16px}
 .dayDetail>.who{margin-top:12px}
@@ -282,11 +288,14 @@ details{margin-top:20px}summary{color:var(--purple);cursor:pointer}
 .launch{margin:4px 0 0 50px;font-size:13px;gap:3px}
 .launch svg{width:14px;height:14px}
 .trend{margin:10px 0}
-.trend b,.ranking button span{color:var(--purple)}
-.ranking button{width:100%;border:none;border-radius:0;border-top:1px solid var(--line);display:grid;grid-template-columns:24px 1.2fr 2fr 1fr 1.25fr 20px;text-align:left;padding:12px 4px}
+.trend b,.ranking button .dayRank{color:var(--purple)}
+.ranking button{width:100%;border:none;border-radius:0;border-top:1px solid var(--line);display:grid;grid-template-columns:28px minmax(125px,1.15fr) minmax(130px,2fr) minmax(100px,.9fr) minmax(120px,1.25fr) 20px;gap:16px;text-align:left;padding:14px 4px}
 @media(max-width:780px){
-  .ranking button{grid-template-columns:20px 1fr 1fr 1fr 16px}
-  .ranking button i{display:none}
+  .ranking button{grid-template-columns:20px minmax(110px,1fr) minmax(100px,1fr) 16px;gap:10px}
+  .ranking button .dayBar{display:none}
+  .ranking button .dayCoverage{grid-column:3;text-align:left;grid-row:2}
+  .ranking button .dayTokens{grid-column:2;grid-row:2;text-align:left}
+  .ranking button svg{grid-column:4;grid-row:1 / span 2;align-self:center}
 }
 .ranking button:first-of-type{margin-top:18px}
 .ranking button strong{text-align:right;font-size:16px}
