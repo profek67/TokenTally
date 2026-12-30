@@ -18,7 +18,7 @@ try {
     }
     window.clearInterval=id=>id===-1?(window.sync=null):clear(id)
     const counts=[5,3,0,3,8,2,12,6,8,14,12,7,5,11,17,14,8,13,10,7,3,6,11,14,8,15,12,18]
-    const row=(id,plan,tokens,factor)=>({id,email:id+'@example.com',plan,tokens,updated:Date.now(),workspace:'Personal',
+    const row=(id,plan,tokens,factor)=>({id,chatKey:'chat-'+id,email:id+'@example.com',plan,tokens,updated:Date.now(),workspace:'Personal',
       days:counts.map((count,i)=>({startDate:'2026-11-'+String(i+1).padStart(2,'0'),tokens:count*factor}))})
     let rows=[row('pc','Plus','1000000000',301950),row('alex','Pro','572616790',190130),row('jane','Plus','127004222',2600)]
     rows[0].days[27].tokens=13000000
@@ -51,6 +51,10 @@ try {
         }
         if(action==='print'){window.printed=true;return setTimeout(()=>listener({data:{request,result:true}}),10)}
         if(action==='launchCli'){window.launched=id;return setTimeout(()=>listener({data:{request,result:true}}),10)}
+        if(action==='launchChat'){
+          window.chatLaunches=[...(window.chatLaunches||[]),id]
+          return setTimeout(()=>listener({data:{request,result:true,error:window.chatError}}),20)
+        }
         if(action==='launchDesktop'){
           window.desktop=id
           return setTimeout(()=>listener({data:{request,result:true,error:window.desktopError}}),20)
@@ -128,6 +132,24 @@ try {
   await page.setViewportSize({width:1184,height:780})
   await page.evaluate(()=>window.scrollTo(0,0))
   await page.screenshot({path:'build/dashboard.png'})
+  await page.click('[data-chat="chat-alex"]')
+  assert.match(await page.innerText('dialog'),/alex@example/)
+  await page.click('#cancel')
+  assert.equal(await page.evaluate(()=>window.chatLaunches),undefined)
+  await page.keyboard.press('Control+Shift+g')
+  assert.equal(await page.locator('dialog [data-chat-open]').count(),3)
+  await page.locator('dialog').screenshot({path:'build/chat-switcher.png'})
+  await page.click('[data-chat-open="chat-alex"]')
+  await page.waitForFunction(()=>localStorage.getItem('chat:chat-alex')==='1')
+  await page.click('[data-chat="chat-pc"]')
+  await page.click('dialog [data-chat-open="chat-pc"]')
+  await page.waitForFunction(()=>localStorage.getItem('chat:chat-pc')==='1')
+  await page.click('[data-chat="chat-alex"]')
+  await page.waitForFunction(()=>window.chatLaunches.length===3)
+  assert.deepEqual(await page.evaluate(()=>window.chatLaunches),['chat-alex','chat-pc','chat-alex'])
+  assert.equal(await page.evaluate(()=>window.activated||window.desktop||window.launched),undefined)
+  assert.equal(await page.innerText('#total'),'1,699,621,012')
+  await page.evaluate(()=>scrollTo(0,0))
   await page.click('.overview [data-range="7"]')
   assert.equal(await page.locator('.bar').count(),7)
   await page.click('.overview [data-range="28"]')
@@ -274,6 +296,14 @@ try {
   await page.setViewportSize({width:1184,height:780})
   await page.fill('#search','jane')
   assert.equal(await page.locator('#results tbody tr').count(),1)
+  await page.evaluate(()=>window.chatError='Missing browser')
+  await page.click('#results [data-chat]')
+  await page.click('dialog [data-chat-open="chat-jane"]')
+  await page.waitForSelector('dialog [role=alert]')
+  assert.match(await page.innerText('dialog'),/Missing browser/)
+  assert.equal(await page.evaluate(()=>localStorage.getItem('chat:chat-jane')),null)
+  await page.click('#cancel')
+  await page.evaluate(()=>delete window.chatError)
   await page.click('#results [data-open]')
   assert.match(await page.innerText('dialog'),/jane@example/)
   await page.evaluate(()=>window.desktopError='Desktop app unavailable')
@@ -304,6 +334,9 @@ try {
   await page.click('#privacy')
   assert.doesNotMatch(await page.innerText('main'),/Studio/)
   assert.doesNotMatch(await page.innerHTML('main'),/@example/)
+  await page.click('#chats')
+  assert.doesNotMatch(await page.innerHTML('dialog'),/@example|Studio/)
+  await page.click('#close')
   await page.locator('.rowLimits').first().click()
   assert.doesNotMatch(await page.innerHTML('dialog'),/@example|Studio/)
   await page.click('#close')

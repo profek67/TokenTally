@@ -84,6 +84,7 @@ class ProfilesTest
     {
         public string id { get; set; }
         public string key { get; set; }
+        public string chatKey { get; set; }
         public string label { get; set; }
         public string kind { get; set; }
         public Daily[] days { get; set; }
@@ -114,6 +115,26 @@ class ProfilesTest
     static void Check(bool ok,string eventName)
     {
         if (!ok) throw new Exception("Failed: " + eventName);
+    }
+    static void CheckChatBrowser(string folder)
+    {
+        var apps=Path.Combine(root,"Test Browsers");
+        var roots=new[]{apps};
+        var edge=Path.Combine(apps,@"Microsoft\Edge\Application\msedge.exe");
+        var chrome=Path.Combine(apps,@"Google\Chrome\Application\chrome.exe");
+        Directory.CreateDirectory(Path.GetDirectoryName(edge));
+        File.WriteAllBytes(edge,new byte[0]);
+        var first=ChatWindows.StartInfo(folder,roots);
+        Check(!first.UseShellExecute && first.FileName==edge &&
+            first.Arguments.Contains("--user-data-dir=\""+Path.Combine(folder,"msedge")+"\"") &&
+            first.Arguments.Contains("--app=https://chatgpt.com/"),"ChatGPT opens in its dedicated browser folder");
+        Directory.CreateDirectory(Path.GetDirectoryName(chrome));
+        File.WriteAllBytes(chrome,new byte[0]);
+        Check(ChatWindows.StartInfo(folder,roots).FileName==edge,"new browser installation preserves ChatGPT browser choice");
+        File.Delete(edge);
+        try { ChatWindows.StartInfo(folder,roots); throw new Exception("Switched browsers after removal"); }
+        catch(UserError) {}
+        Console.WriteLine("PASS ChatGPT browser arguments, persistent choice and missing browser guard");
     }
     static void Main()
     {
@@ -163,6 +184,11 @@ class ProfilesTest
             CodexClient.Next = User("bob",30);
             var added = Run("add");
             Check(added.Length==3 && Sum(added)==pc+50,"two additional accounts");
+            var store=new Profiles(root);
+            var folders=added.Select(r=>store.ChatFolder(r.chatKey)).ToArray();
+            Check(folders.Distinct().Count()==3 && folders.All(f=>Path.GetDirectoryName(f)==Path.Combine(root,"Chat")),
+                "PC and linked profiles get distinct ChatGPT folders");
+            CheckChatBrowser(folders[1]);
             try { Run("add"); throw new Exception("Duplicate accepted"); }
             catch (UserError ex) { Check(ex.Message.Contains("already included"),"duplicate error"); }
             Check(CodexClient.ManagedLogouts==1 && Run("list").Length==3,"duplicate rollback");
@@ -220,7 +246,10 @@ class ProfilesTest
             Check(owners[Tuple.Create("lee","a")]==alpha && owners[Tuple.Create("lee","c")]!=owners[Tuple.Create("pat","c")],
                 "costs distinguish workspace and user");
             CodexClient.Other=User("pat",100,"Studio","team","studio");
-            var store=new Profiles(root);
+            foreach(var invalid in new[]{null,"pc","..",Guid.NewGuid().ToString("N"),added.Single(r=>r.id=="pc").chatKey}) {
+                try { store.ChatFolder(invalid); throw new Exception("Invalid or removed chat profile accepted"); }
+                catch(UserError) {}
+            }
             foreach(var invalid in new[]{"pc","..",Guid.NewGuid().ToString("N")}) {
                 try { store.Run("launchDesktop",invalid,CancellationToken.None).GetAwaiter().GetResult(); throw new Exception("Invalid desktop profile accepted"); }
                 catch(UserError) {}
@@ -246,6 +275,7 @@ class ProfilesTest
             Console.WriteLine("PASS personal and work profiles, legacy ID migration, rename, workspace and user deduplication");
             CodexClient.Data["pc"]=User("desktop",100);
             var prior=Run("local").Single(x=>x.id=="pc");
+            var priorChat=store.ChatFolder(prior.chatKey);
             var latest=User("desktop",110);
             latest.dailyUsageBuckets=new[]{new Daily{startDate="2026-10-11",tokens=6}};
             CodexClient.Data["pc"]=latest;
@@ -264,12 +294,16 @@ class ProfilesTest
             }
             CodexClient.Next=User("added",15);
             var fresh=Run("activate",choices[1].id,store).Single(x=>x.id=="pc");
+            Check(store.ChatFolder(fresh.chatKey)!=priorChat,"switched PC account has another ChatGPT folder");
+            try { store.ChatFolder(prior.chatKey); throw new Exception("Inactive PC chat key accepted"); }
+            catch(UserError) {}
             Check(fresh.key!=prior.key && fresh.days.Length==1 && fresh.tokens=="15","new PC identity has separate history");
             try { Run("activate",choices[1].id,store); throw new Exception("Switch handle replayed"); }
             catch(UserError) {}
             Check(CodexClient.Switches==1,"only validated explicit switch reaches CLI");
             CodexClient.Data["pc"]=User("desktop",119);
             var back=Run("refresh").Single(x=>x.id=="pc");
+            Check(new Profiles(root).ChatFolder(back.chatKey)==priorChat,"returning PC account restores its ChatGPT folder");
             Check(back.key==prior.key && back.days.Length==2 && back.tokens=="119","restore prior history after switch and restart");
             Check(Sum(Run("list"))==1825,"inactive PC history excluded");
             Console.WriteLine("PASS isolated daily history, opaque CLI choices, switch guards and restored PC history");
@@ -289,6 +323,10 @@ class ProfilesTest
             Check(linked.Single(r=>r.tokens=="400").days.Length==1,"identical name with different ID stays isolated");
             Console.WriteLine("PASS merged duplicate history, ambiguous workspace guards and quota visibility");
         } finally {
+            foreach(var name in new[]{"Test Browsers","Chat"}) {
+                var path=Path.Combine(root,name);
+                if(Directory.Exists(path)) Directory.Delete(path,true);
+            }
             File.Delete(marker);
             File.Delete(Path.Combine(root,"usage.bin"));
             string homes=Path.Combine(root,"Profiles");

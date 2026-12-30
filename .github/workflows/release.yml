@@ -34,7 +34,7 @@ jobs:
       - run: npm test
       - name: Test account handling with simulated profiles
         run: |
-          & "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /codepage:65001 /out:build\ProfilesTest.exe /r:System.Web.Extensions.dll,System.Security.dll native\Profiles.cs tests\ProfilesTest.cs
+          & "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /codepage:65001 /out:build\ProfilesTest.exe /r:System.Web.Extensions.dll,System.Security.dll native\Profiles.cs native\ChatWindows.cs tests\ProfilesTest.cs
           if ($LASTEXITCODE) { throw 'Test compilation failed' }
           ./build/ProfilesTest.exe
       - name: Compile Windows app

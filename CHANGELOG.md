@@ -1,5 +1,10 @@
 # Changelog
 
+## 4.6.0
+
+- Switch between ChatGPT browser windows with **Ctrl+Shift+G**, the header chat button or the ChatGPT link on each account. Sign in once per profile while the browser session remains valid.
+- Keep personal and work browser data separate when This PC changes accounts. Codex workspace switching, desktop windows and terminal launches stay independent.
+
 ## 4.5.2
 
 - Added a themed tray dashboard with account limits, Settings, privacy mode and direct refresh controls.

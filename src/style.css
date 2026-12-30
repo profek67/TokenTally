@@ -45,6 +45,13 @@ nav button[aria-current] svg,nav button[data-page="Wrapped"] svg{color:var(--pur
 nav button[aria-current]:after{content:'';height:3px;position:absolute;bottom:-1px;background:var(--main);left:2px;right:2px;border-radius:3px}
 .tools{gap:7px}
 .tools svg{width:20px;height:20px}
+#chats{padding:7px 11px;gap:6px;font-size:13px}
+#chats svg{color:var(--mint);width:17px;height:17px}
+@media(max-width:1150px){
+  #chats{padding:7px;border-color:transparent;background:transparent}
+  #chats:hover{background:var(--hover)}
+  #chats span{display:none}
+}
 main{padding:clamp(24px,4vh,42px) 0 25px}
 main:focus{outline:0}
 h1,h2,h3,strong{line-height:1.2;letter-spacing:-.03em}
@@ -285,7 +292,10 @@ details{margin-top:20px}summary{color:var(--purple);cursor:pointer}
   #order button{flex:1}
 }
 .directory input[type=search]{margin:0;min-width:0}
-.launch{margin:4px 0 0 50px;font-size:13px;gap:3px}
+.launch{display:flex;align-items:center;flex-wrap:wrap;gap:3px 13px;margin:3px 0 0 50px}
+.launch button{font-size:13px;gap:3px;min-height:23px}
+.launch [data-chat]{color:var(--mint)}
+.launch button:hover:not(:disabled){text-decoration:underline;text-underline-offset:3px}
 .launch svg{width:14px;height:14px}
 .trend{margin:10px 0}
 .trend b,.ranking button .dayRank{color:var(--purple)}
@@ -303,7 +313,7 @@ details{margin-top:20px}summary{color:var(--purple);cursor:pointer}
 dialog .compare{display:flex;justify-content:space-between}
 dialog .compare>span:nth-child(2){display:none}
 dialog .compare .who{max-width:65%}
-@media(max-width:710px){.launch{margin-left:0}}
+@media(max-width:930px){.launch{margin-left:0;column-gap:9px}}
 @media(max-width:1100px){
 .wrap{width:93%}
 nav{gap:12px}

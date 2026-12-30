@@ -260,13 +260,28 @@ sealed class Profiles
             .Select(e=>Home(e.id)??local).ToArray();
     }
 
+    static string ChatKey(Entry entry)
+    {
+        Guid value;
+        var key=entry.key??entry.id;
+        return entry.data!=null && Guid.TryParseExact(key,"N",out value) ? key : null;
+    }
+
+    internal string ChatFolder(string key)
+    {
+        // The "pc" row can change identity between rendering and clicking.
+        if(String.IsNullOrEmpty(key) || !Load().Any(e=>ChatKey(e)==key))
+            throw new UserError("This profile changed or was removed. Refresh and choose it again.");
+        return Path.Combine(root,"Chat",key);
+    }
+
     static object View(List<Entry> entries)
     {
         var rows=new List<object>();
         foreach(var item in Ranked(entries)){
             var s=item.data;
             rows.Add(new {
-                item.id,key=item.key??item.id,item.error,item.updated,item.duplicate,
+                item.id,key=item.key??item.id,chatKey=ChatKey(item),item.error,item.updated,item.duplicate,
                 email=s==null?null:s.email, workspace=s==null?null:
                     String.IsNullOrWhiteSpace(s.workspace) && Personal(s.plan)?"Personal":s.workspace,plan=s==null?null:s.plan,
                 tokens=s==null || !s.lifetimeTokens.HasValue?null:s.lifetimeTokens.Value.ToString(System.Globalization.CultureInfo.InvariantCulture),
@@ -280,7 +295,10 @@ sealed class Profiles
     static void SetIdentity(Entry entry,ProfileSnapshot profile)
     {
         RequireWorkspace(profile);
-        if(Same(entry.data,profile)) return;
+        if(Same(entry.data,profile)) {
+            if(entry.id==Local && ChatKey(entry)==null) entry.key=Guid.NewGuid().ToString("N");
+            return;
+        }
         if(entry.id!=Local && entry.data!=null)
             throw new UserError("The signed-in profile changed. Remove this entry and add the profile again.");
         // The PC row follows the CLI. Only its current identity contributes to the total.
@@ -291,7 +309,7 @@ sealed class Profiles
         if(known!=null) entry.previous.Remove(known);
         entry.data=known==null?profile:known.data;
         entry.updated=known==null?0:known.updated;
-        entry.key=known==null?Guid.NewGuid().ToString("N"):known.key;
+        entry.key=(known==null?null:ChatKey(known))??Guid.NewGuid().ToString("N");
     }
 
     static async Task Update(Entry entry,CodexClient client,CancellationToken ct)

@@ -23,6 +23,7 @@ sealed class Bridge
     }
 
     readonly Profiles profiles;
+    readonly ChatWindows chats = new ChatWindows();
     readonly ModelUsage models = new ModelUsage();
     bool readingModels;
     readonly JavaScriptSerializer json = new JavaScriptSerializer {MaxJsonLength=32*1024*1024};
@@ -55,6 +56,7 @@ sealed class Bridge
     public void Close()
     {
         closed = true;
+        chats.Dispose();
         if (active != null) active.Cancel();
     }
 
@@ -97,6 +99,14 @@ sealed class Bridge
         catch (Exception) { return; }
         if (c == null || c.request < 1) return;
         int request = c.request;
+        if(c.action=="launchChat") {
+            try {
+                chats.Open(profiles.ChatFolder(c.id));
+                Reply(new {request,result=true});
+            } catch(UserError ex) { Reply(new {request,error=ex.Message}); }
+            catch(Exception) { Reply(new {request,error="Couldn’t open ChatGPT. Check your browser and local storage."}); }
+            return;
+        }
         if(c.action=="models") {
             if(readingModels) { Reply(new {request,error="Already reading local model usage."}); return; }
             readingModels=true;

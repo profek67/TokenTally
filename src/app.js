@@ -1,10 +1,10 @@
-import {createElement, UserRound,BriefcaseBusiness,LayoutDashboard,ChartNoAxesCombined,UsersRound,Trophy,Sparkles,Settings2,Eye,EyeOff,Plus,RefreshCw,Copy,Info,Ellipsis,ChevronDown,Check,X,Monitor,ArrowLeftRight,Download,Printer,Flame,CalendarDays,Mountain,Coins,Target,Trash2,TrendingUp,ArrowUpRight,Palette,Sun,Moon,Clock3,TriangleAlert,Layers,Medal} from 'lucide'
+import {createElement, UserRound,BriefcaseBusiness,LayoutDashboard,ChartNoAxesCombined,UsersRound,Trophy,Sparkles,Settings2,Eye,EyeOff,Plus,RefreshCw,Copy,Info,Ellipsis,ChevronDown,Check,X,Monitor,ArrowLeftRight,Download,Printer,Flame,CalendarDays,Mountain,Coins,Target,Trash2,TrendingUp,ArrowUpRight,Palette,Sun,Moon,MessageCircle,Clock3,TriangleAlert,Layers,Medal} from 'lucide'
 import {totals,summary,groupDays,csv,trend,activity,weekComparison,quotas} from './stats.js'
 import {costReport} from './pricing.js'
 import {wrapped} from './wrapped.js'
 
 const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)]
-const icons={UserRound,BriefcaseBusiness,LayoutDashboard,ChartNoAxesCombined,UsersRound,Trophy,Sparkles,Settings2,Eye,EyeOff,Plus,RefreshCw,Copy,Info,Ellipsis,ChevronDown,Check,X,Monitor,ArrowLeftRight,Download,Printer,Flame,CalendarDays,Mountain,Coins,Target,Trash2,TrendingUp,ArrowUpRight,Palette,Sun,Moon,Clock3,TriangleAlert,Layers,Medal,close:X}
+const icons={UserRound,BriefcaseBusiness,LayoutDashboard,ChartNoAxesCombined,UsersRound,Trophy,Sparkles,Settings2,Eye,EyeOff,Plus,RefreshCw,Copy,Info,Ellipsis,ChevronDown,Check,X,Monitor,ArrowLeftRight,Download,Printer,Flame,CalendarDays,Mountain,Coins,Target,Trash2,TrendingUp,ArrowUpRight,Palette,Sun,Moon,MessageCircle,Clock3,TriangleAlert,Layers,Medal,close:X}
 const icon=i=>`<i data-i="${i}"></i>`
 function draw(){
   for(const n of $$('[data-i]')){
@@ -93,6 +93,13 @@ function send(action,id){
   if(!['savePng','saveCsv','print','launchCli','launchDesktop'].includes(action)&&page!=='Wrapped')render()
 }
 host?.addEventListener('message',({data})=>{
+  if(chatRequest&&data.request===chatRequest.request){
+    const {id}=chatRequest
+    chatRequest=null
+    if(data.error)return modal('Couldn’t open ChatGPT',`<p role="alert">${esc(data.error)}</p>${button('cancel',null,'Close')}`)
+    localStorage.setItem('chat:'+id,'1')
+    return notice('Check your account and workspace in ChatGPT.')
+  }
   if(data.trayAction){
     if(data.trayAction==='scan')return pollLocal()
     if(dialog.open&&!$('#limitRows'))return
@@ -214,6 +221,24 @@ function tray(){
       limits:limit?remaining(limit)+' left · '+duration(limit.resetsAt)+' to reset':'Unavailable'
     }})
 }
+let chatRequest=null
+const chatUsed=id=>localStorage.getItem('chat:'+id)==='1'
+function chatPicker(){
+  const choices=rows.filter(p=>p.chatKey).map(p=>`<button data-chat-open="${esc(p.chatKey)}">
+    ${who(p)}<span class="pickAction">${chatUsed(p.chatKey)?'Open':'Set up'} ${icon('ArrowUpRight')}</span></button>`).join('')
+  modal('Switch ChatGPT',`<div class="picker">
+    <p>Each profile opens in its own browser window. Sign in to ChatGPT once per profile and check the account and workspace before chatting. Codex stays as it is.</p>
+    <div class="choices">${choices||'<small>Connect a profile or refresh your accounts to get started.</small>'}</div>
+    <div class="actions">${button('chatAdd','Plus','Add profile','plain link')}</div>
+  </div>`)
+}
+function openChat(id){
+  if(!host)return notice('Open TokenTally.exe to use this action.')
+  if(chatRequest)return
+  dialog.close()
+  chatRequest={action:'launchChat',id,request:++counter}
+  host.postMessage(chatRequest)
+}
 let showNames=false
 function workspaceName(i){
   const s=sessions[i]
@@ -324,6 +349,7 @@ function manage(i){
 function remove(i){
   const p=rows[i]
   modal('Remove profile?',`<p>Remove ${esc(label(p))} and its saved count from the dashboard? ${p.id==='pc'?'Your Codex CLI stays signed in.':'This signs out of this TokenTally connection.'}</p>
+  ${p.chatKey&&chatUsed(p.chatKey)?'<p>Sign out in the ChatGPT window first if needed. Removing this profile leaves its browser sign-in and data on this PC.</p>':''}
   <div class="actions">${cancel()}<button class="danger" data-confirm="${i}">Remove profile</button></div>`)
 }
 
@@ -343,7 +369,11 @@ function table(list,total){
     <tbody>${list.map(p=>{
     const i=rows.indexOf(p),count=p.tokens!=null&&!p.duplicate,percent=count&&total?Number((BigInt(p.tokens)*1000n+total/2n)/total)/10:0
     const state=p.duplicate?'Already counted':p.error?count?'Saved count':'Unavailable':count?'Synced':'Checking'
-    return `<tr><td><button data-filter="${i}" class="plain" ${p.duplicate?'disabled':''}>${who(p)}</button>${p.id!=='pc'?`<button data-open="${i}" class="plain link launch" ${pending?'disabled':''}>Open Codex ${icon('ArrowUpRight')}</button>`:''}</td>
+    return `<tr><td><button data-filter="${i}" class="plain" ${p.duplicate?'disabled':''}>${who(p)}</button>
+      <div class="launch">
+        ${p.chatKey?`<button data-chat="${esc(p.chatKey)}" class="plain link" aria-label="Open ChatGPT for ${esc(label(p))}">ChatGPT ${icon('ArrowUpRight')}</button>`:''}
+        ${p.id!=='pc'?`<button data-open="${i}" class="plain link" ${pending?'disabled':''}>Open Codex ${icon('ArrowUpRight')}</button>`:''}
+      </div></td>
       <td>${p.duplicate?'—':`<button class="rowLimits" data-limits="${i}" aria-haspopup="dialog" title="View limits and usage for ${esc(label(p))}">${quotaSummary(p)}</button>`}</td>
       <td><span class="state ${p.error||p.duplicate?'warn':''}">${state}</span>${p.updated?`<small>${new Date(p.updated).toLocaleString('en-US',{month:'short',day:'numeric',hour:'numeric',minute:'2-digit'})}</small>`:''}</td>
       ${recent?`<td class="recent">${spark(p)}</td>`:''}<td class="share">${!count||!total?'—':`<div><span><b style="width:${percent}%;background:${color(p)}"></b></span>${percent}%</div>`}</td>
@@ -646,7 +676,7 @@ function render(){
     nav.querySelector('[aria-current]')?.removeAttribute('aria-current')
     nav.querySelector(`[data-page="${page}"]`).setAttribute('aria-current','page')
   }
-  $('.tools').innerHTML=tool('privacy',hidden?'EyeOff':'Eye',hidden?'Show details':'Hide details')
+  $('.tools').innerHTML=`<button id="chats" aria-label="Switch ChatGPT" title="Switch ChatGPT (Ctrl+Shift+G)" aria-keyshortcuts="Control+Shift+G" aria-haspopup="dialog">${icon('MessageCircle')}<span>ChatGPT</span></button>`+tool('privacy',hidden?'EyeOff':'Eye',hidden?'Show details':'Hide details')
   if(page==='Settings'&&$('#prefs')){
     draw()
     return preview()
@@ -674,7 +704,7 @@ function render(){
   else if(page==='Records')view.innerHTML=records(t,s)
   else {
     view.innerHTML=`<section class="profilePage"><div class="line"><h2>${all.counted} counted · ${all.counted?num(all.total):'—'} tokens</h2>${button('refresh','RefreshCw','Refresh')}</div>
-    <p>Choose a profile to filter usage. Open Codex opens that account in its own desktop window.</p>
+    <p>Choose a name to filter usage. Use ChatGPT for chats or Open Codex for a separate desktop session.</p>
     ${all.counted?'<button id="profileLimits">Account limits &amp; live usage</button>':''}
     ${rows.length?`<div class="directory"><input id="search" type="search" value="${esc(query)}" aria-label="Search profiles" placeholder="Search profiles"><div class="segments" id="order" role="group" aria-label="Sort profiles">${Object.entries({default:'Default',usage:'Most tokens',limit:'Least left',name:'Name A–Z',issues:'Errors first'}).map(([value,text])=>`<button data-order="${value}" aria-pressed="${value===order}">${text}</button>`).join('')}</div></div><div id="results">${profileResults()}</div>`:'<p>No profiles connected.</p>'}
     ${rows.some(p=>p.id==='pc')?'':button('local','Monitor','Include this PC')}</section>`
@@ -734,6 +764,18 @@ document.addEventListener('click',e=>{
   const b=e.target.closest('button')
   if(!b||b.disabled||b.id==='close')return
   const d=b.dataset,id=b.id
+  if(id==='chats')return chatPicker()
+  if(id==='chatAdd')return send('add')
+  if(d.chatOpen)return openChat(d.chatOpen)
+  if(d.chat){
+    const p=rows.find(p=>p.chatKey===d.chat)
+    if(!p)return notice('Refresh your profiles and try again.')
+    if(chatUsed(d.chat))return openChat(d.chat)
+    return modal('Open ChatGPT',`<div class="picker">${who(p)}</div>
+      <p>Sign in to this account in its own browser window. ChatGPT can keep you signed in between visits. Check the workspace after signing in.</p>
+      <p>Your Codex sessions stay open and unchanged.</p>
+      <div class="actions">${cancel()}<button class="primary" data-chat-open="${esc(d.chat)}">Open ChatGPT ${icon('ArrowUpRight')}</button></div>`)
+  }
   if(id==='inspect')return inspectCosts()
   if(d.inspectMode){
     inspectCosts(d.inspectMode)
@@ -823,6 +865,10 @@ for(const evt of ['pointerover','focusin'])document.addEventListener(evt,hover)
 for(const evt of ['scroll','pointerleave','focusout'])document.addEventListener(evt,()=>tip.hidden=true)
 document.addEventListener('keydown',e=>{
   if(dialog.open)return
+  if(e.ctrlKey&&e.shiftKey&&e.code==='KeyG'){
+    e.preventDefault()
+    if(!e.repeat)chatPicker()
+  }
   if(e.ctrlKey&&e.shiftKey&&e.code==='KeyS'){
     e.preventDefault()
     if(!e.repeat&&!pending)send('sessions')

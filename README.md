@@ -28,6 +28,7 @@ Open **Settings** from the top bar or press **Ctrl+,**. Themes apply immediately
 | Goal | Control | Effect |
 |---|---|---|
 | Inspect one account | **All profiles** or click a row | Filters Overview, Analytics, model costs, Records and Wrapped. |
+| Switch ChatGPT accounts | **ChatGPT** beside a profile, the header speech bubble, or **Ctrl+Shift+G** | Opens ChatGPT on the web in that profile’s own browser window. Codex stays unchanged. |
 | Check available limits | **Overview** or **Profiles** → click the quota beside a name | See reset times and local usage for that account. Open **Account limits & live usage** in Profiles to compare accounts. |
 | Tune the app | **Settings** | Choose the chart range at launch, refresh cadence, tray privacy, low-quota alerts, pointer highlight and close behavior. |
 | Change the active workspace | **Switch Codex** on Overview or Profiles, or **Ctrl+Shift+S** from any tab | Shows the choices offered by your CLI. Confirm before switching. Restart existing Codex sessions to pick up changes. |
@@ -35,6 +36,10 @@ Open **Settings** from the top bar or press **Ctrl+,**. Themes apply immediately
 | Rename, recolor or remove a profile | **…** on the row | Removing This PC leaves Codex signed in. Removing an added profile signs out its separate connection. |
 
 **Desktop windows are experimental.** Use the Microsoft Store ChatGPT desktop app with the chatgpt-desktop.exe alias enabled. TokenTally checks that the linked login matches, then launches the Windows app with a separate Codex home and desktop data directory. Your usual window stays open. Switch back with Alt+Tab. Each profile has its own history, settings and project list. The desktop app may ask you to sign in or open Codex mode. If it shows another account, close that window and verify the link. Desktop updates may change this behavior. An optional terminal launcher remains in the profile menu.
+
+**ChatGPT windows.** Select a profile in the ChatGPT picker, sign in at chatgpt.com and choose the matching workspace. Repeat once for each profile. Select the same profile again to bring its window forward or reopen it with its browser data. Your browser can keep you signed in between visits. Check the account shown in ChatGPT before sending a message. TokenTally cannot verify the web account, and ChatGPT or your organization may require another sign-in.
+
+TokenTally uses the first available system installation of Chrome, Brave or Edge, then keeps that browser for the profile. Your regular browser windows are separate. To sign out, log out inside that ChatGPT window **before** removing the profile. Removing a profile leaves its local browser data on disk. See [privacy and security](SECURITY.md).
 
 The **This PC** row changes with the active CLI login. Its previous count leaves the total unless separately connected. Previously observed daily history is retained locally for when you return. Global switching across multiple logins is offered only on CLI versions that report support. Workspace selection uses experimental Codex features.
 
@@ -107,7 +112,7 @@ The output is `native\TokenTally.exe`. The intermediate HTML needs the native br
 Run the simulated account tests separately.
 
 ```powershell
-& "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /codepage:65001 /out:build\ProfilesTest.exe /r:System.Web.Extensions.dll,System.Security.dll native\Profiles.cs tests\ProfilesTest.cs
+& "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /codepage:65001 /out:build\ProfilesTest.exe /r:System.Web.Extensions.dll,System.Security.dll native\Profiles.cs native\ChatWindows.cs tests\ProfilesTest.cs
 ./build/ProfilesTest.exe
 ```
 
